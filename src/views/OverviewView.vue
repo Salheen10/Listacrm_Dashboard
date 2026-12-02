@@ -177,7 +177,7 @@ const reset = () => {
         <div class="bo-rowflex" style="gap: 20px">
           <div class="bo-donut" :style="{ background: mix.donut }" role="img" :aria-label="mix.summary">
             <div class="bo-donut-hole">
-              <div style="font-size: 20px; font-weight: 700">{{ mix.center }}</div>
+              <div style="font-size: 17px; font-weight: 700; line-height: 1.2">{{ mix.center }}</div>
               <div class="bo-hint">{{ mix.centerLabel }}</div>
             </div>
           </div>

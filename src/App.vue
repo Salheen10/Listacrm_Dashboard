@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAppStore } from './store'
+import listaLogo from './assets/lista-logo.svg'
 
 const route = useRoute()
 const router = useRouter()
@@ -103,8 +104,7 @@ const toggleMvp = () => {
   <div class="bo-shell">
     <aside v-if="sidebarOpen" class="bo-side">
       <div class="bo-brand">
-        <div class="bo-brand-word">Lista</div>
-        <div class="bo-brand-tag">CRM</div>
+        <img :src="listaLogo" class="bo-logo" alt="Lista CRM" width="140" height="32" />
       </div>
       <nav class="bo-navlist" aria-label="Backoffice">
         <template v-for="section in sections" :key="section.title">
