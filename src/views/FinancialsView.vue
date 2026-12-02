@@ -365,13 +365,15 @@ const STATUS_TIP = [
           </div>
         </div>
 
-        <div class="bo-rowflex" role="group" aria-label="Filter by status">
-          <button class="bo-chip" :class="{ on: status === 'all' }" :aria-pressed="status === 'all'" @click="status = 'all'">All <span class="n">{{ base.length }}</span></button>
-          <button v-for="s in INVOICE_STATUSES" :key="s.id" class="bo-chip" :class="{ on: status === s.id }" :aria-pressed="status === s.id" :title="s.help" @click="status = s.id">{{ s.id }} <span class="n">{{ statusCounts[s.id] }}</span></button>
-          <InfoTip :text="STATUS_TIP" label="What each invoice status means" />
-        </div>
 
         <div class="bo-filters">
+          <div>
+            <div class="bo-flabel bo-thtip"><label for="fin-status">Status</label><InfoTip :text="STATUS_TIP" label="What each invoice status means" /></div>
+            <select id="fin-status" v-model="status" class="bo-in">
+              <option value="all">All statuses ({{ base.length }})</option>
+              <option v-for="s in INVOICE_STATUSES" :key="s.id" :value="s.id">{{ s.id }} ({{ statusCounts[s.id] }})</option>
+            </select>
+          </div>
           <div>
             <label class="bo-flabel" for="fin-type">Invoice type</label>
             <select id="fin-type" v-model="type" class="bo-in">
@@ -382,7 +384,7 @@ const STATUS_TIP = [
           <div>
             <label class="bo-flabel" for="fin-int">Billing interval</label>
             <select id="fin-int" v-model="interval" class="bo-in">
-              <option value="all">Monthly and annual</option>
+              <option value="all">All intervals</option>
               <option value="MONTHLY">Monthly</option>
               <option value="ANNUAL">Annual</option>
             </select>
