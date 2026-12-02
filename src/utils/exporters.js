@@ -1,5 +1,5 @@
 // Client-side exports with no third-party libraries:
-// real .xlsx (Office Open XML in an uncompressed zip), real .pdf (PDF 1.4, Helvetica), and CSV.
+// real .xlsx (Office Open XML in an uncompressed zip), and real .pdf (PDF 1.4, Helvetica).
 
 export function download(name, data, type) {
   const blob = data instanceof Blob ? data : new Blob([data], { type })
@@ -11,15 +11,6 @@ export function download(name, data, type) {
   a.click()
   a.remove()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
-}
-
-/* ---------------- CSV ---------------- */
-export function toCsv(columns, rows) {
-  const esc = v => {
-    const s = v == null ? '' : String(v)
-    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
-  }
-  return '﻿' + [columns.map(c => esc(c.label)), ...rows.map(r => columns.map(c => esc(r[c.key])))].map(l => l.join(',')).join('\r\n')
 }
 
 /* ---------------- XLSX ---------------- */

@@ -1,5 +1,5 @@
-// Invoice documents: PDF invoice (one page per invoice), PDF list, Excel workbook and CSV.
-import { PdfDoc, toXlsx, toCsv, download } from '../utils/exporters'
+// Invoice documents: PDF invoice (one page per invoice), PDF list and Excel workbook.
+import { PdfDoc, toXlsx, download } from '../utils/exporters'
 import { usd, fmtDate } from '../utils/format'
 import { INTERVAL_SHORT, TODAY } from './financials'
 import { LOGO_BOX, LOGO_PATHS } from './logoPaths'
@@ -180,6 +180,3 @@ export function downloadInvoicesXlsx(invoices) {
   download(`ListaCRM-invoices-${stamp()}.xlsx`, blob)
 }
 
-export function downloadInvoicesCsv(invoices) {
-  download(`ListaCRM-invoices-${stamp()}.csv`, toCsv(COLS, invoices.map(flat)), 'text/csv;charset=utf-8')
-}

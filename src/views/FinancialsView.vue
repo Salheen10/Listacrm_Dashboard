@@ -10,7 +10,7 @@ import {
   INVOICES, INVOICE_STATUSES, INVOICE_TYPES, INTERVAL_SHORT, TODAY, statusTone, statusHelp, typeHelp, invoiceTimeline,
   CANCEL_REASONS, CHURN_SPLIT, REACTIVATIONS, COHORTS
 } from '../data/financials'
-import { downloadInvoicePdf, downloadInvoiceListPdf, downloadInvoicesXlsx, downloadInvoicesCsv } from '../data/invoiceExports'
+import { downloadInvoicePdf, downloadInvoiceListPdf, downloadInvoicesXlsx } from '../data/invoiceExports'
 
 const store = useAppStore()
 const route = useRoute()
@@ -150,10 +150,9 @@ const exportAs = kind => {
   if (!list.length) return say('Nothing to export. Adjust the filters or select invoices.')
   const scopeText = selected.value.length ? 'Selected invoices' : hasFilters.value || store.filters.plan !== 'all' ? 'Filtered invoices' : 'All invoices'
   if (kind === 'xlsx') downloadInvoicesXlsx(list)
-  if (kind === 'csv') downloadInvoicesCsv(list)
   if (kind === 'pdf-list') downloadInvoiceListPdf(list, scopeText)
   if (kind === 'pdf-docs') downloadInvoicePdf(list)
-  const what = { xlsx: 'an Excel workbook', csv: 'a CSV file', 'pdf-list': 'a PDF list', 'pdf-docs': list.length === 1 ? 'a PDF invoice' : 'one PDF with an invoice per page' }[kind]
+  const what = { xlsx: 'an Excel workbook', 'pdf-list': 'a PDF list', 'pdf-docs': list.length === 1 ? 'a PDF invoice' : 'one PDF with an invoice per page' }[kind]
   say(`Downloaded ${label} invoice${list.length === 1 ? '' : 's'} as ${what}.`)
 }
 const downloadOne = i => { downloadInvoicePdf(i); say(`Downloaded ${i.id}.pdf`) }
@@ -361,7 +360,6 @@ const STATUS_TIP = [
                 <button role="menuitem" @click="exportAs('xlsx')"><span><strong>Excel (.xlsx)</strong><span class="bo-hint">Invoices and line items, one sheet each</span></span></button>
                 <button role="menuitem" @click="exportAs('pdf-list')"><span><strong>PDF list</strong><span class="bo-hint">Printable table with totals</span></span></button>
                 <button role="menuitem" @click="exportAs('pdf-docs')"><span><strong>Invoice PDFs</strong><span class="bo-hint">Full invoices, one per page</span></span></button>
-                <button role="menuitem" @click="exportAs('csv')"><span><strong>CSV</strong><span class="bo-hint">Same columns as Excel</span></span></button>
               </div>
             </div>
           </div>
