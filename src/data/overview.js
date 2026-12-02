@@ -5,10 +5,10 @@ import { PLANS, ADDONS } from './catalog'
 import { money } from '../utils/format'
 
 export const PERIODS = {
-  mtd: { label: 'Current month (MTD)', f: 7 / 31, sf: 0.25, range: 'Oct 1 – Oct 7, 2026', cmp: 'compared with Sep 1 – Sep 7', prev: 'same days last month' },
-  d30: { label: 'Last 30 days', f: 1, sf: 1, range: 'Sep 8 – Oct 7, 2026', cmp: 'compared with the previous 30 days', prev: 'previous 30 days' },
-  d90: { label: 'Last 90 days', f: 3, sf: 2.9, range: 'Jul 10 – Oct 7, 2026', cmp: 'compared with the previous 90 days', prev: 'previous 90 days' },
-  ytd: { label: 'Year to date', f: 9.2, sf: 8.4, range: 'Jan 1 – Oct 7, 2026', cmp: 'compared with the same period in 2025', prev: 'same period last year' }
+  mtd: { label: 'Current month (MTD)', f: 7 / 31, sf: 0.25, range: 'Oct 1 – Oct 7, 2026', cmp: 'compared with Sep 1 – Sep 7', prev: 'same days last month', short: 'last month' },
+  d30: { label: 'Last 30 days', f: 1, sf: 1, range: 'Sep 8 – Oct 7, 2026', cmp: 'compared with the previous 30 days', prev: 'previous 30 days', short: 'prev. 30 days' },
+  d90: { label: 'Last 90 days', f: 3, sf: 2.9, range: 'Jul 10 – Oct 7, 2026', cmp: 'compared with the previous 90 days', prev: 'previous 90 days', short: 'prev. 90 days' },
+  ytd: { label: 'Year to date', f: 9.2, sf: 8.4, range: 'Jan 1 – Oct 7, 2026', cmp: 'compared with the same period in 2025', prev: 'same period last year', short: 'last year' }
 }
 
 export const TENANT_TYPES = [
@@ -112,15 +112,15 @@ export function buildOverview({ plan, type, period }, promoSyncFailures = []) {
   const gross = M * f * 1.03, prevGross = gross / 1.029
   const kpi = (id, label, cur, prev, value, delta, color, seed, help, sub) =>
     ({ id, label, value, delta, color, help, sub, points: sparkPoints(series(cur, prev, seed)) })
-  const vs = v => `${v} ${PD.prev}`
+  const vs = v => `vs ${v} ${PD.short}`
   const kpis = [
     kpi('mrr', 'MRR', M, prevM, money(M), pctDelta(M, prevM), '#15703a', 1, 'Sum of monthly-normalized recurring amounts for base plans, active add-ons and extra seats as of period end. Excludes trials, tax, one-time charges and proration.', vs(money(prevM))),
     kpi('arr', 'ARR', M * 12, prevM * 12, money(M * 12), pctDelta(M, prevM), '#1a66f0', 2, 'MRR × 12. Derived only from MRR, never summed from annual invoices.', vs(money(prevM * 12))),
-    kpi('apt', 'Active paid tenants', T, prevT, T.toLocaleString('en-US'), pctDelta(T, prevT), '#3d2a9e', 3, 'Distinct tenants with recurring MRR above zero and a billable, non-terminal subscription as of period end. Excludes trials and internal workspaces.', vs(prevT)),
+    kpi('apt', 'Active paid workspaces', T, prevT, T.toLocaleString('en-US'), pctDelta(T, prevT), '#3d2a9e', 3, 'Distinct workspaces with recurring MRR above zero and a billable, non-terminal subscription as of period end. Excludes trials and internal workspaces.', vs(prevT)),
     kpi('gross', 'Gross revenue', gross, prevGross, money(gross), pctDelta(gross, prevGross), '#b3600b', 4, 'Finalized invoice subtotals after discounts, excluding tax, issued in the selected period. Includes proration and one-time items.', vs(money(prevGross))),
-    kpi('arpu', 'ARPU', arpu, prevArpu, T ? money(arpu) : '—', T ? pctDelta(arpu, prevArpu) : NONE, '#1a66f0', 5, 'MRR ÷ active paid tenants.', T ? vs(money(prevArpu)) : 'No paid tenants in scope'),
+    kpi('arpu', 'ARPU', arpu, prevArpu, T ? money(arpu) : '—', T ? pctDelta(arpu, prevArpu) : NONE, '#1a66f0', 5, 'MRR ÷ active paid workspaces.', T ? vs(money(prevArpu)) : 'No paid workspaces in scope'),
     kpi('ltv', 'LTV', ltv, prevLtv, mChurn ? money(ltv) : '—', mChurn ? pctDelta(ltv, prevLtv) : NONE, '#15703a', 6, 'ARPU ÷ monthly logo churn rate.', mChurn ? vs(money(prevLtv)) : 'Insufficient churn denominator'),
-    kpi('churn', 'Logo churn', churn, prevChurn, T ? churn.toFixed(1) + '%' : '—', T ? ppDelta(churn, prevChurn, true) : NONE, '#b42318', 7, 'Paid tenants lost in the period ÷ active paid tenants at period start. Trial expiry is excluded.', T ? vs(prevChurn.toFixed(1) + '%') : 'No paid tenants in scope'),
+    kpi('churn', 'Logo churn', churn, prevChurn, T ? churn.toFixed(1) + '%' : '—', T ? ppDelta(churn, prevChurn, true) : NONE, '#b42318', 7, 'Paid workspaces lost in the period ÷ active paid workspaces at period start. Trial expiry is excluded.', T ? vs(prevChurn.toFixed(1) + '%') : 'No paid workspaces in scope'),
     kpi('t2p', 'Trial → paid', t2p, t2p - 2.1, ended ? t2p.toFixed(1) + '%' : '—', ended ? ppDelta(t2p, t2p - 2.1) : NONE, '#1a66f0', 8, 'Converted trials ÷ all trials that reached a terminal outcome in the period. Open trials are excluded.', ended ? vs((t2p - 2.1).toFixed(1) + '%') : 'No trial outcomes in scope')
   ]
 
@@ -135,7 +135,7 @@ export function buildOverview({ plan, type, period }, promoSyncFailures = []) {
     { label: 'Total workspaces', value: sum(r => r.totalWs).toLocaleString('en-US'), delta: { text: '', tone: FLAT }, sub: `+${newWs} in this period` },
     mini('Invoices', invoices, Math.round(invoices / 1.06), String(invoices), false, vs(Math.round(invoices / 1.06))),
     mini('Collected', collected, collected / 1.084, money(collected), false, vs(money(collected / 1.084))),
-    mini('Paid tenants', paidTenants, Math.round(paidTenants / 1.037), String(paidTenants), false, vs(Math.round(paidTenants / 1.037)))
+    mini('Paid workspaces', paidTenants, Math.round(paidTenants / 1.037), String(paidTenants), false, vs(Math.round(paidTenants / 1.037)))
   ]
 
   // Add-on attach among entitled plans
@@ -149,7 +149,7 @@ export function buildOverview({ plan, type, period }, promoSyncFailures = []) {
   // Alerts — monitoring surfaces only; none of these approve or publish anything.
   const pd = sum(r => r.pd), trials = sum(r => r.trials), big = sum(r => r.big), mls = sum(r => r.mls), ms = sum(r => r.ms), rt = sum(r => r.rt)
   const alerts = [
-    { sev: 'Critical', n: pd, title: `${pd} tenants past due`, detail: `${money(sum(r => r.pdMrr))} revenue at risk (past-due and grace MRR)`, age: '2h ago', to: 'billing', cta: 'Open financials' },
+    { sev: 'Critical', n: pd, title: `${pd} workspaces past due`, detail: `${money(sum(r => r.pdMrr))} revenue at risk (past-due and grace MRR)`, age: '2h ago', to: 'billing', cta: 'Open financials' },
     { sev: 'Warning', n: trials, title: `${trials} trials end within 7 days`, detail: 'The window is a configurable rule, not a fixed value', age: '3h ago', to: 'onboarding', cta: 'Open onboarding' },
     { sev: 'Warning', n: big, title: `${big} large invoices overdue`, detail: 'Outstanding $1,000 or more and past the due date', age: '1d ago', to: 'billing', cta: 'Open financials' },
     ...promoSyncFailures.map(p => ({ sev: 'Warning', n: 1, title: '1 promo code failed Stripe sync', detail: `${p.code} is not redeemable until the sync is retried`, age: '1d ago', to: { name: 'promo-detail', params: { id: p.id } }, cta: 'Open promo code' })),
@@ -162,10 +162,10 @@ export function buildOverview({ plan, type, period }, promoSyncFailures = []) {
 }
 
 const MIX_NOTE = {
-  all: 'All active paid tenants. MRR includes base plan, add-ons and extra seats.',
-  with: 'Tenants with at least one active add-on. MRR is their base plan plus add-ons.',
-  without: 'Tenants on the base plan only. MRR is base plan revenue.',
-  addons: 'Add-on and extra-seat revenue only, attributed to the tenant’s plan.'
+  all: 'All active paid workspaces. MRR includes base plan, add-ons and extra seats.',
+  with: 'Workspaces with at least one active add-on. MRR is their base plan plus add-ons.',
+  without: 'Workspaces on the base plan only. MRR is base plan revenue.',
+  addons: 'Add-on and extra-seat revenue only, attributed to the workspace’s plan.'
 }
 
 export function buildMix(rows, mode, by) {
@@ -193,9 +193,9 @@ export function buildMix(rows, mode, by) {
     rows: raw.map(r => ({ name: r.name, color: r.color, tenants: r.tenants, pct: pctOf(r), mrr: money(r.mrr) })),
     total: { tenants, pct: mode === 'all' ? (basis ? '100%' : '—') : (byMrr ? share(mrr, allMrr) : share(tenants, allTenants)), mrr: money(mrr) },
     donut: stops.length ? `conic-gradient(${stops.join(', ')})` : '#e9edf4',
-    center: by === 'tenants' ? tenants.toLocaleString('en-US') : money(mrr), centerLabel: by === 'tenants' ? 'tenants' : 'MRR',
-    pctHead: mode === 'all' ? (byMrr ? '% of MRR' : '% of tenants') : (byMrr ? '% of plan MRR' : '% of plan tenants'), mrrHead: mode === 'addons' ? 'Add-on MRR' : 'MRR',
-    summary: `${tenants.toLocaleString('en-US')} tenants · ${money(mrr)}${mode === 'addons' ? ' add-on MRR' : ' MRR'}`, note: MIX_NOTE[mode]
+    center: by === 'tenants' ? tenants.toLocaleString('en-US') : money(mrr), centerLabel: by === 'tenants' ? 'workspaces' : 'MRR',
+    pctHead: mode === 'all' ? (byMrr ? '% of MRR' : '% of workspaces') : (byMrr ? '% of plan MRR' : '% of plan workspaces'), mrrHead: mode === 'addons' ? 'Add-on MRR' : 'MRR',
+    summary: `${tenants.toLocaleString('en-US')} workspaces · ${money(mrr)}${mode === 'addons' ? ' add-on MRR' : ' MRR'}`, note: MIX_NOTE[mode]
   }
 }
 

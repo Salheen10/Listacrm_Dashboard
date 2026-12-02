@@ -21,7 +21,6 @@ const period = ref('d30')
 const freshness = ref('10m ago')
 const PERIOD_SHORT = { mtd: 'MTD', d30: '30D', d90: '90D', ytd: 'YTD' }
 const data = computed(() => buildOverview({ plan: store.filters.plan, type: 'all', period: period.value }))
-const openHelp = ref(null)
 const kpis = computed(() => ['mrr', 'arr', 'arpu', 'ltv', 'gross'].map(id => {
   const k = data.value.kpis.find(x => x.id === id)
   return id === 'gross' ? { ...k, label: `Gross revenue · ${PERIOD_SHORT[period.value]}` } : k
@@ -226,7 +225,7 @@ const STATUS_TIP = [
       <div v-for="(k, n) in kpis" :key="k.id" class="bo-card bo-kpi">
         <div class="bo-kpi-head">
           <div class="bo-kpi-label">{{ k.label }}</div>
-          <button class="bo-info" :aria-label="`How ${k.label} is calculated`" :aria-expanded="openHelp === k.id" @click="openHelp = openHelp === k.id ? null : k.id">i</button>
+          <InfoTip :text="k.id === 'gross' ? `${k.help} Period: ${PERIODS[period].label}.` : k.help" :label="`How ${k.label} is calculated`" align="right" />
         </div>
         <div class="bo-kpi-body">
           <div style="min-width: 0">
@@ -239,7 +238,6 @@ const STATUS_TIP = [
             <polyline :points="k.points" fill="none" :stroke="k.color" stroke-width="2" vector-effect="non-scaling-stroke" />
           </svg>
         </div>
-        <div v-if="openHelp === k.id" class="bo-help">{{ k.help }}<template v-if="k.id === 'gross'"> Period: {{ PERIODS[period].label }}.</template></div>
       </div>
     </section>
 
@@ -301,7 +299,7 @@ const STATUS_TIP = [
             </div>
           </div>
           <table class="bo-table compact">
-            <thead><tr><th>Plan</th><th class="bo-num">Tenants</th><th class="bo-num">MRR</th><th class="bo-num">Share</th></tr></thead>
+            <thead><tr><th>Plan</th><th class="bo-num">Workspaces</th><th class="bo-num">MRR</th><th class="bo-num">Share</th></tr></thead>
             <tbody>
               <tr v-for="r in planMix.rows" :key="r.name">
                 <td class="nowrap" style="font-weight: 600"><i class="bo-dot" :style="{ background: r.color }"></i>{{ r.name }}</td>
@@ -391,11 +389,11 @@ const STATUS_TIP = [
           </div>
           <div>
             <label class="bo-flabel" for="fin-from">Issued from</label>
-            <input id="fin-from" v-model="from" type="date" class="bo-in" :class="{ err: dateErr }" :max="to || undefined" />
+            <input id="fin-from" v-model="from" type="date" class="bo-in" :class="{ err: dateErr }" :aria-invalid="(dateErr) ? 'true' : undefined" :max="to || undefined" />
           </div>
           <div>
             <label class="bo-flabel" for="fin-to">Issued to</label>
-            <input id="fin-to" v-model="to" type="date" class="bo-in" :class="{ err: dateErr }" :min="from || undefined" />
+            <input id="fin-to" v-model="to" type="date" class="bo-in" :class="{ err: dateErr }" :aria-invalid="(dateErr) ? 'true' : undefined" :min="from || undefined" />
           </div>
           <div class="bo-rowflex" style="min-height: 40px">
             <button class="bo-btn" :disabled="!hasFilters" @click="clearFilters">Clear filters</button>

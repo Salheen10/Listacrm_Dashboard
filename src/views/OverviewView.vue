@@ -5,6 +5,7 @@ import { usePromoStore } from '../store/promos'
 import { buildOverview, buildMix, PERIODS, TENANT_TYPES, ACTIVITY } from '../data/overview'
 import { PLANS } from '../data/catalog'
 import { money } from '../utils/format'
+import InfoTip from '../components/InfoTip.vue'
 
 const store = useAppStore()
 const promos = usePromoStore()
@@ -13,15 +14,14 @@ const promos = usePromoStore()
 const period = ref('mtd')
 const tenantType = ref('all')
 const freshness = ref('10m ago')
-const openHelp = ref(null)
 const month = ref(11)
 const mixMode = ref('all')
 const mixBy = ref('tenants')
 const showAllAlerts = ref(false)
 const feed = ref('all')
 
-const MIX_MODES = [['all', 'All tenants'], ['with', 'With add-ons'], ['without', 'Without add-ons'], ['addons', 'Add-ons only']]
-const MIX_BYS = [['tenants', 'By tenants'], ['mrr', 'By MRR']]
+const MIX_MODES = [['all', 'All workspaces'], ['with', 'With add-ons'], ['without', 'Without add-ons'], ['addons', 'Add-ons only']]
+const MIX_BYS = [['tenants', 'By workspaces'], ['mrr', 'By MRR']]
 
 const data = computed(() =>
   buildOverview({ plan: store.filters.plan, type: tenantType.value, period: period.value }, promos.syncFailures)
@@ -66,7 +66,7 @@ const reset = () => {
           </select>
         </div>
         <div style="width: 170px">
-          <label class="bo-hint" for="ov-type" style="font-weight: 600">Tenant type</label>
+          <label class="bo-hint" for="ov-type" style="font-weight: 600">Workspace type</label>
           <select id="ov-type" v-model="tenantType" class="bo-in">
             <option v-for="t in TENANT_TYPES" :key="t.id" :value="t.id">{{ t.label }}</option>
           </select>
@@ -80,7 +80,7 @@ const reset = () => {
     </div>
 
     <div v-if="data.empty" class="bo-banner warn">
-      <div><strong>No paid tenants match these filters.</strong> Zero values below are real results for this combination, not missing data.</div>
+      <div><strong>No paid workspaces match these filters.</strong> Zero values below are real results for this combination, not missing data.</div>
       <button class="bo-btn" @click="reset">Reset filters</button>
     </div>
 
@@ -88,7 +88,7 @@ const reset = () => {
       <div v-for="k in data.kpis" :key="k.id" class="bo-card bo-kpi">
         <div class="bo-kpi-head">
           <div class="bo-kpi-label">{{ k.label }}</div>
-          <button class="bo-info" :aria-label="`How ${k.label} is calculated`" :aria-expanded="openHelp === k.id" @click="openHelp = openHelp === k.id ? null : k.id">i</button>
+          <InfoTip :text="k.help" :label="`How ${k.label} is calculated`" align="right" />
         </div>
         <div class="bo-kpi-body">
           <div style="min-width: 0">
@@ -101,7 +101,6 @@ const reset = () => {
             <polyline :points="k.points" fill="none" :stroke="k.color" stroke-width="2" vector-effect="non-scaling-stroke" />
           </svg>
         </div>
-        <div v-if="openHelp === k.id" class="bo-help">{{ k.help }}</div>
       </div>
     </section>
 
@@ -112,7 +111,7 @@ const reset = () => {
           <div class="bo-kpi-value sm">{{ k.value }}</div>
           <div class="bo-delta" :class="k.delta.tone">{{ k.delta.text }}</div>
         </div>
-        <div class="bo-hint">{{ k.sub }}</div>
+        <div class="bo-hint" :title="k.sub">{{ k.sub }}</div>
       </div>
     </section>
 
@@ -184,7 +183,7 @@ const reset = () => {
           <div class="bo-tablewrap" style="flex: 1 1 300px">
             <table class="bo-table">
               <thead>
-                <tr><th>Plan</th><th class="bo-num">Tenants</th><th class="bo-num">{{ mix.pctHead }}</th><th class="bo-num">{{ mix.mrrHead }}</th></tr>
+                <tr><th>Plan</th><th class="bo-num">Workspaces</th><th class="bo-num">{{ mix.pctHead }}</th><th class="bo-num">{{ mix.mrrHead }}</th></tr>
               </thead>
               <tbody>
                 <tr v-for="r in mix.rows" :key="r.name">
@@ -208,7 +207,7 @@ const reset = () => {
       <section class="bo-card bo-pad bo-stack">
         <div>
           <h2 class="bo-h2">Add-on attach</h2>
-          <div class="bo-hint">Share of eligible paid tenants with the add-on active. Eligibility follows plan entitlements.</div>
+          <div class="bo-hint">Share of eligible paid workspaces with the add-on active. Eligibility follows plan entitlements.</div>
         </div>
         <div v-for="a in data.addons" :key="a.name" style="display: flex; flex-direction: column; gap: 6px">
           <div class="bo-between" style="align-items: baseline">

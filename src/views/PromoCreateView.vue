@@ -223,25 +223,25 @@ const checks = computed(() => {
               <div>
                 <label class="bo-lbl" for="pc-code">Promo code <span class="req">*</span></label>
                 <div class="bo-rowflex" style="flex-wrap: nowrap; gap: 8px">
-                  <input id="pc-code" class="bo-in bo-mono" :class="{ err: errors.code || codeCheck === 'taken' }" :value="form.code" placeholder="WINTER26" autocomplete="off" aria-describedby="pc-code-status" @input="onCode" @keydown.enter.prevent="checkCode" />
+                  <input id="pc-code" class="bo-in bo-mono" :class="{ err: errors.code || codeCheck === 'taken' }" :aria-invalid="(errors.code || codeCheck === 'taken') ? 'true' : undefined" :value="form.code" placeholder="WINTER26" autocomplete="off" aria-describedby="pc-code-status" @input="onCode" @keydown.enter.prevent="checkCode" />
                   <button class="bo-btn" :disabled="!form.code || codeCheck === 'checking'" @click="checkCode">{{ codeCheck === 'checking' ? 'Checking…' : 'Check availability' }}</button>
                 </div>
                 <div id="pc-code-status" role="status">
                   <div v-if="errors.code" class="bo-err">{{ errors.code }}</div>
                   <div v-else-if="codeCheck === 'taken'" class="bo-err">{{ form.code }} already exists. Use a different code.</div>
-                  <div v-else-if="codeCheck === 'available'" class="bo-ok">✓ {{ form.code }} is available.</div>
+                  <div v-else-if="codeCheck === 'available'" class="bo-ok">{{ form.code }} is available.</div>
                   <div v-else class="bo-hint" style="margin-top: 4px">Uppercase letters, numbers and hyphens. Must be unique.</div>
                 </div>
               </div>
               <div>
                 <label class="bo-lbl" for="pc-name">Internal display name <span class="req">*</span></label>
-                <input id="pc-name" v-model="form.name" class="bo-in" :class="{ err: errors.name }" placeholder="Winter 2026 Campaign" />
+                <input id="pc-name" v-model="form.name" class="bo-in" :class="{ err: errors.name }" :aria-invalid="(errors.name) ? 'true' : undefined" placeholder="Winter 2026 Campaign" />
                 <div v-if="errors.name" class="bo-err">{{ errors.name }}</div>
                 <div v-else class="bo-hint" style="margin-top: 4px">Only operators see this name.</div>
               </div>
               <div>
                 <label class="bo-lbl" for="pc-label">Customer-facing label <span class="req">*</span></label>
-                <input id="pc-label" v-model="form.label" class="bo-in" :class="{ err: errors.label }" placeholder="Winter Special – 20% Off" />
+                <input id="pc-label" v-model="form.label" class="bo-in" :class="{ err: errors.label }" :aria-invalid="(errors.label) ? 'true' : undefined" placeholder="Winter Special – 20% Off" />
                 <div v-if="errors.label" class="bo-err">{{ errors.label }}</div>
                 <div v-else class="bo-hint" style="margin-top: 4px">Shown at checkout and on the invoice.</div>
               </div>
@@ -280,7 +280,7 @@ const checks = computed(() => {
               <div v-if="form.mode !== 'FULL_DISCOUNT'">
                 <label class="bo-lbl" for="pc-value">Discount value <span class="req">*</span></label>
                 <div class="bo-affix">
-                  <input id="pc-value" v-model="form.value" class="bo-in" :class="{ err: errors.value }" type="number" min="0" :max="form.mode === 'PERCENTAGE' ? 100 : undefined" step="any" :placeholder="form.mode === 'PERCENTAGE' ? '20' : '50.00'" />
+                  <input id="pc-value" v-model="form.value" class="bo-in" :class="{ err: errors.value }" :aria-invalid="(errors.value) ? 'true' : undefined" type="number" min="0" :max="form.mode === 'PERCENTAGE' ? 100 : undefined" step="any" :placeholder="form.mode === 'PERCENTAGE' ? '20' : '50.00'" />
                   <span>{{ form.mode === 'PERCENTAGE' ? '%' : form.currency }}</span>
                 </div>
                 <div v-if="errors.value" class="bo-err">{{ errors.value }}</div>
@@ -400,7 +400,7 @@ const checks = computed(() => {
               </div>
               <div v-if="form.capMode === 'cap'">
                 <label class="bo-lbl" for="pc-cap">Total redemption cap <span class="req">*</span></label>
-                <input id="pc-cap" v-model="form.cap" class="bo-in" :class="{ err: errors.cap }" type="number" min="1" step="1" placeholder="1000" />
+                <input id="pc-cap" v-model="form.cap" class="bo-in" :class="{ err: errors.cap }" :aria-invalid="(errors.cap) ? 'true' : undefined" type="number" min="1" step="1" placeholder="1000" />
                 <div v-if="errors.cap" class="bo-err">{{ errors.cap }}</div>
                 <div v-else class="bo-hint" style="margin-top: 4px">Maximum successful redemptions across all workspaces.</div>
               </div>
@@ -419,8 +419,8 @@ const checks = computed(() => {
               <div>
                 <span class="bo-lbl">Start date &amp; time <span class="req">*</span></span>
                 <div class="bo-rowflex" style="flex-wrap: nowrap">
-                  <input v-model="form.startDate" class="bo-in" :class="{ err: errors.start }" type="date" aria-label="Start date" />
-                  <input v-model="form.startTime" class="bo-in" :class="{ err: errors.start }" type="time" aria-label="Start time" style="width: 130px" />
+                  <input v-model="form.startDate" class="bo-in" :class="{ err: errors.start }" :aria-invalid="(errors.start) ? 'true' : undefined" type="date" aria-label="Start date" />
+                  <input v-model="form.startTime" class="bo-in" :class="{ err: errors.start }" :aria-invalid="(errors.start) ? 'true' : undefined" type="time" aria-label="Start time" style="width: 130px" />
                 </div>
                 <div v-if="errors.start" class="bo-err">{{ errors.start }}</div>
                 <div v-else class="bo-hint" style="margin-top: 4px">A future start creates the code as Scheduled.</div>
@@ -428,8 +428,8 @@ const checks = computed(() => {
               <div>
                 <span class="bo-lbl">End date &amp; time <span class="req">*</span></span>
                 <div class="bo-rowflex" style="flex-wrap: nowrap">
-                  <input v-model="form.endDate" class="bo-in" :class="{ err: errors.end }" type="date" aria-label="End date" />
-                  <input v-model="form.endTime" class="bo-in" :class="{ err: errors.end }" type="time" aria-label="End time" style="width: 130px" />
+                  <input v-model="form.endDate" class="bo-in" :class="{ err: errors.end }" :aria-invalid="(errors.end) ? 'true' : undefined" type="date" aria-label="End date" />
+                  <input v-model="form.endTime" class="bo-in" :class="{ err: errors.end }" :aria-invalid="(errors.end) ? 'true' : undefined" type="time" aria-label="End time" style="width: 130px" />
                 </div>
                 <div v-if="errors.end" class="bo-err">{{ errors.end }}</div>
                 <div v-else class="bo-hint" style="margin-top: 4px">The code expires automatically at this time.</div>
