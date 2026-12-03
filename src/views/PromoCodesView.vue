@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { usePromoStore, statusOf, discountLabel, totalsOf, TARGET_LABEL } from '../store/promos'
 import { usd, fmtDate } from '../utils/format'
 import { NOW } from '../data/catalog'
+import InfoTip from '../components/InfoTip.vue'
 
 const router = useRouter()
 const store = usePromoStore()
@@ -37,10 +38,10 @@ const rows = computed(() => {
 
 // Usage and discount totals count finalized redemptions only (all USD in R1).
 const stats = computed(() => [
-  { label: 'Active codes', value: all.value.filter(r => r.status === 'Active').length, sub: 'Redeemable right now' },
-  { label: 'Scheduled', value: all.value.filter(r => r.status === 'Scheduled').length, sub: 'Start date in the future' },
-  { label: 'Successful redemptions', value: all.value.reduce((s, r) => s + r.uses, 0), sub: 'Finalized invoices only' },
-  { label: 'Total discount granted', value: usd(all.value.reduce((s, r) => s + r.discount, 0)), sub: 'USD · all promo codes' }
+  { label: 'Active codes', value: all.value.filter(r => r.status === 'Active').length, sub: 'Redeemable right now', help: 'Codes inside their validity window and synced with Stripe. Customers can redeem them now.' },
+  { label: 'Scheduled', value: all.value.filter(r => r.status === 'Scheduled').length, sub: 'Start date in the future', help: 'Created and synced, but the start date has not come yet. They become Active automatically.' },
+  { label: 'Successful redemptions', value: all.value.reduce((s, r) => s + r.uses, 0), sub: 'Finalized invoices only', help: 'Uses on finalized, paid invoices across all codes. Failed or abandoned checkouts are not counted.' },
+  { label: 'Total discount granted', value: usd(all.value.reduce((s, r) => s + r.discount, 0)), sub: 'USD · all promo codes', help: 'Sum of discounts on counted redemptions, in USD, before tax.' }
 ])
 
 const open = p => {
@@ -68,8 +69,8 @@ const clearFilters = () => { query.value = ''; status.value = 'all'; target.valu
     </div>
 
     <section class="bo-grid-stats">
-      <div v-for="s in stats" :key="s.label" class="bo-card" style="padding: 14px 16px">
-        <div class="bo-kpi-label">{{ s.label }}</div>
+      <div v-for="(s, i) in stats" :key="s.label" class="bo-card" style="padding: 14px 16px">
+        <div class="bo-kpi-label bo-thtip">{{ s.label }} <InfoTip :text="s.help" :label="`About ${s.label}`" :align="i === stats.length - 1 ? 'right' : 'left'" /></div>
         <div class="bo-kpi-value">{{ s.value }}</div>
         <div class="bo-hint">{{ s.sub }}</div>
       </div>
@@ -99,8 +100,8 @@ const clearFilters = () => { query.value = ''; status.value = 'all'; target.valu
         <table class="bo-table" style="min-width: 1040px">
           <thead>
             <tr>
-              <th>Promo code</th><th>Target</th><th>Discount</th><th>Validity</th><th>Status</th><th>Stripe</th>
-              <th class="bo-num">Uses</th><th class="bo-num">Total discount</th><th></th>
+              <th>Promo code</th><th><span class="bo-thtip">Target <InfoTip text="What the discount applies to: Plan (base plan line), Add-on (selected add-ons) or Renewal (renewal invoices of eligible plans)." label="About target" /></span></th><th>Discount</th><th>Validity</th><th><span class="bo-thtip">Status <InfoTip text="Draft, Sync failed, Syncing, Inactive, Scheduled, Expired or Active — checked in that order. Only Active codes can be redeemed." label="About status" /></span></th><th><span class="bo-thtip">Stripe <InfoTip text="Whether the coupon and promotion code exist in Stripe: Synced, Pending, Failed (retry) or Disabled." label="About Stripe sync" /></span></th>
+              <th class="bo-num"><span class="bo-thtip">Uses <InfoTip text="Successful redemptions: finalized, paid invoices. One per workspace." label="About uses" align="right" /></span></th><th class="bo-num"><span class="bo-thtip">Total discount <InfoTip text="Discount given on counted redemptions, in USD." label="About total discount" align="right" /></span></th><th></th>
             </tr>
           </thead>
           <tbody>

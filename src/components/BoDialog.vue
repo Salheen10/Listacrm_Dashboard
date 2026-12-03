@@ -5,7 +5,9 @@ import { nextTick, onBeforeUnmount, onMounted, ref, useId } from 'vue'
 const props = defineProps({
   title: { type: String, required: true },
   description: { type: String, default: '' },
-  destructive: { type: Boolean, default: false }
+  destructive: { type: Boolean, default: false },
+  wide: { type: Boolean, default: false },
+  xwide: { type: Boolean, default: false }
 })
 const emit = defineEmits(['close'])
 const box = ref(null)
@@ -29,8 +31,8 @@ onBeforeUnmount(() => { document.removeEventListener('keydown', onKey); last?.fo
 </script>
 
 <template>
-  <div class="bo-scrim" @click="emit('close')"></div>
-  <div ref="box" class="bo-dialog" :class="{ destructive: props.destructive }" role="dialog" aria-modal="true" :aria-labelledby="titleId" :aria-describedby="description ? descId : undefined" tabindex="-1">
+  <div class="bo-scrim top" @click="emit('close')"></div>
+  <div ref="box" class="bo-dialog" :class="{ destructive: props.destructive, wide: props.wide, xwide: props.xwide }" role="dialog" aria-modal="true" :aria-labelledby="titleId" :aria-describedby="description ? descId : undefined" tabindex="-1">
     <div class="bo-dialog-head">
       <h2 :id="titleId" class="bo-h3">{{ title }}</h2>
       <button class="bo-iconbtn bo-dialog-x" aria-label="Close" @click="emit('close')">

@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import { usePromoStore, statusOf, discountOf, discountLabel, totalsOf, TARGET_LABEL, MODE_LABEL, APPLIES_TO, INTERVAL_LABEL } from '../store/promos'
 import { usd, fmtDate, fmtDateTime } from '../utils/format'
 import { NOW, PLANS } from '../data/catalog'
+import InfoTip from '../components/InfoTip.vue'
 
 const route = useRoute()
 const store = usePromoStore()
@@ -111,22 +112,22 @@ const deactivate = () => {
 
     <section class="bo-grid-stats">
       <div class="bo-card bo-stat">
-        <div class="bo-kpi-label">Successful uses</div>
+        <div class="bo-kpi-label bo-thtip">Successful uses <InfoTip text="Finalized, paid invoices that used this code. One per workspace; the total cap, if set, limits all uses." label="About successful uses" align="left" /></div>
         <div class="bo-kpi-value">{{ totals.uses }}</div>
         <div class="bo-hint">{{ promo.cap ? `of ${promo.cap} total cap` : 'No total cap' }}</div>
       </div>
       <div class="bo-card bo-stat">
-        <div class="bo-kpi-label">Total discount</div>
+        <div class="bo-kpi-label bo-thtip">Total discount <InfoTip text="Discount given on counted uses, in USD, before tax." label="About total discount" align="left" /></div>
         <div class="bo-kpi-value">{{ usd(totals.discount) }}</div>
         <div class="bo-hint">USD · finalized invoices</div>
       </div>
       <div class="bo-card bo-stat">
-        <div class="bo-kpi-label">Billed after discount</div>
+        <div class="bo-kpi-label bo-thtip">Billed after discount <InfoTip text="What customers paid on those invoices after the discount, compared with the original amount." label="About billed after discount" align="left" /></div>
         <div class="bo-kpi-value">{{ usd(totals.final) }}</div>
         <div class="bo-hint">From {{ usd(totals.original) }} original</div>
       </div>
       <div class="bo-card bo-stat">
-        <div class="bo-kpi-label">Failed attempts</div>
+        <div class="bo-kpi-label bo-thtip">Failed attempts <InfoTip text="Checkouts where the payment failed or was abandoned. Kept for audit and not counted as uses." label="About failed attempts" align="right" /></div>
         <div class="bo-kpi-value">{{ promo.failed.length }}</div>
         <div class="bo-hint">Not counted as usage</div>
       </div>

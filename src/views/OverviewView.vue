@@ -72,7 +72,7 @@ const reset = () => {
           </select>
         </div>
         <button class="bo-btn" @click="reset">Reset</button>
-        <button class="bo-btn" @click="freshness = 'just now'">
+        <button class="bo-btn pri" :title="`Data updated ${freshness}. Click to refresh.`" @click="freshness = 'just now'">
           <svg class="bo-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7" /></svg>
           Updated {{ freshness }}
         </button>

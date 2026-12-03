@@ -78,7 +78,8 @@ const churn = computed(() => {
 })
 const churnMonth = ref(11)
 const reasonsTotal = CANCEL_REASONS.reduce((x, r) => x + r.n, 0)
-const heat = v => (v == null ? 'transparent' : `rgba(26, 102, 240, ${Math.max(0.06, Math.min(0.55, (v - 70) / 32 * 0.55)).toFixed(2)})`)
+// Solid blue cells, lighter as retention drops (real Backoffice style)
+const heat = v => `rgba(26, 102, 240, ${Math.max(0.55, Math.min(0.92, 0.55 + (v - 78) / 22 * 0.37)).toFixed(2)})`
 
 /* ---------- Invoices ---------- */
 const q = ref('')
@@ -155,7 +156,17 @@ const exportAs = kind => {
   say(`Downloaded ${label} invoice${list.length === 1 ? '' : 's'} as ${what}.`)
 }
 const downloadOne = i => { downloadInvoicePdf(i); say(`Downloaded ${i.id}.pdf`) }
-const onDocClick = e => { if (!e.target.closest('.bo-menuwrap')) menuOpen.value = false }
+// Row actions (three dots): View opens the invoice drawer, Download saves the invoice PDF.
+const rowMenu = ref(null)
+const openRowMenu = (i, e) => {
+  if (rowMenu.value && rowMenu.value.inv.id === i.id) { rowMenu.value = null; return }
+  const b = e.currentTarget.getBoundingClientRect(), W = 180, H = 92
+  const below = b.bottom + 6 + H <= window.innerHeight
+  rowMenu.value = { inv: i, x: Math.max(8, Math.min(b.right - W, window.innerWidth - W - 8)), y: below ? b.bottom + 6 : Math.max(8, b.top - H - 6) }
+}
+const runRow = k => { const i = rowMenu.value.inv; rowMenu.value = null; if (k === 'view') openInvoice(i); else downloadOne(i) }
+const closeRowMenu = () => { rowMenu.value = null }
+const onDocClick = e => { if (!e.target.closest('.bo-menuwrap')) menuOpen.value = false; if (rowMenu.value && !e.target.closest('.bo-kebab, .bo-actmenu')) rowMenu.value = null }
 
 /* ---------- Invoice drawer ---------- */
 const active = ref(null)
@@ -163,9 +174,9 @@ const closeBtn = ref(null)
 let lastFocus = null
 const openInvoice = i => { lastFocus = document.activeElement; active.value = i; nextTick(() => closeBtn.value?.focus()) }
 const closeInvoice = () => { active.value = null; nextTick(() => lastFocus?.focus?.()) }
-const onKey = e => { if (e.key === 'Escape') { if (active.value) closeInvoice(); menuOpen.value = false } }
-onMounted(() => { document.addEventListener('click', onDocClick); document.addEventListener('keydown', onKey) })
-onBeforeUnmount(() => { document.removeEventListener('click', onDocClick); document.removeEventListener('keydown', onKey) })
+const onKey = e => { if (e.key === 'Escape') { if (rowMenu.value) { rowMenu.value = null; return } if (active.value) closeInvoice(); menuOpen.value = false } }
+onMounted(() => { document.addEventListener('click', onDocClick); document.addEventListener('keydown', onKey); window.addEventListener('scroll', closeRowMenu, true) })
+onBeforeUnmount(() => { document.removeEventListener('click', onDocClick); document.removeEventListener('keydown', onKey); window.removeEventListener('scroll', closeRowMenu, true) })
 
 const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5)
 const statusNote = i => ({
@@ -213,7 +224,7 @@ const STATUS_TIP = [
           </select>
         </div>
         <button class="bo-btn" @click="resetPage">Reset</button>
-        <button class="bo-btn" @click="freshness = 'just now'">
+        <button class="bo-btn pri" :title="`Data updated ${freshness}. Click to refresh.`" @click="freshness = 'just now'">
           <svg class="bo-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7" /></svg>
           Updated {{ freshness }}
         </button>
@@ -395,7 +406,7 @@ const STATUS_TIP = [
             <label class="bo-flabel" for="fin-to">Issued to</label>
             <input id="fin-to" v-model="to" type="date" class="bo-in" :class="{ err: dateErr }" :aria-invalid="(dateErr) ? 'true' : undefined" :min="from || undefined" />
           </div>
-          <div class="bo-rowflex" style="min-height: 40px">
+          <div class="bo-factions">
             <button class="bo-btn" :disabled="!hasFilters" @click="clearFilters">Clear filters</button>
           </div>
         </div>
@@ -426,7 +437,7 @@ const STATUS_TIP = [
               <th><span class="bo-thtip">Status <InfoTip :text="STATUS_TIP" label="What each invoice status means" /></span></th>
               <th :aria-sort="ariaSort('issued')"><button class="bo-link" style="color: inherit; font-size: 12px" @click="sortBy('issued')">Issued {{ sortKey === 'issued' ? (sortDir === 'asc' ? '↑' : '↓') : '' }}</button></th>
               <th :aria-sort="ariaSort('due')"><span class="bo-thtip"><button class="bo-link" style="color: inherit; font-size: 12px" @click="sortBy('due')">Due {{ sortKey === 'due' ? (sortDir === 'asc' ? '↑' : '↓') : '' }}</button><InfoTip text="Card invoices are due on the issue date and charged automatically. Invoiced customers (bank transfer) have net-30 terms." label="About due dates" align="right" /></span></th>
-              <th><span class="visually-hidden" style="position: absolute; left: -9999px">Download</span></th>
+              <th class="bo-num">Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -462,9 +473,9 @@ const STATUS_TIP = [
               </td>
               <td class="nowrap">{{ fmtDate(i.issued) }}</td>
               <td class="nowrap" :class="{ 'bo-due-late': i.overdue }">{{ fmtDate(i.due) }}</td>
-              <td @click.stop>
-                <button class="bo-iconbtn" :aria-label="`Download ${i.id} as PDF`" title="Download PDF" @click="downloadOne(i)">
-                  <svg class="bo-ic" viewBox="0 0 24 24" aria-hidden="true" style="width: 16px; height: 16px"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14" /></svg>
+              <td class="bo-num" @click.stop>
+                <button class="bo-iconbtn bo-kebab" :aria-label="`Actions for ${i.id}`" aria-haspopup="menu" :aria-expanded="!!rowMenu && rowMenu.inv.id === i.id" @click="openRowMenu(i, $event)">
+                  <svg class="bo-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="12" cy="19" r="1.6" /></svg>
                 </button>
               </td>
             </tr>
@@ -570,10 +581,11 @@ const STATUS_TIP = [
             <h2 class="bo-h2 bo-thtip">Cancellation reasons <InfoTip text="Reasons selected in the exit survey when a workspace cancels. Seeded sample until the survey feed is connected." label="About cancellation reasons" /></h2>
             <div class="bo-hint">From exit survey · {{ reasonsTotal }} responses · sample data</div>
           </div>
-          <div v-for="r in CANCEL_REASONS" :key="r.reason" class="bo-hbar">
-            <span>{{ r.reason }}</span>
-            <div class="bo-bar"><div :style="{ width: (r.n / CANCEL_REASONS[0].n * 100) + '%' }"></div></div>
-            <span class="bo-num"><strong>{{ r.n }}</strong> <span class="bo-hint">{{ Math.round(r.n / reasonsTotal * 100) }}%</span></span>
+          <div class="bo-reasons">
+            <div v-for="r in CANCEL_REASONS" :key="r.reason" class="bo-reason">
+              <div class="bo-reason-row"><span>{{ r.reason }}</span><span class="bo-num"><strong>{{ r.n }}</strong> <span class="bo-hint">· {{ Math.round(r.n / reasonsTotal * 100) }}%</span></span></div>
+              <div class="bo-reason-bar" role="img" :aria-label="`${r.reason}: ${Math.round(r.n / reasonsTotal * 100)}%`"><div :style="{ width: (r.n / reasonsTotal * 100) + '%' }"></div></div>
+            </div>
           </div>
         </section>
 
@@ -582,16 +594,12 @@ const STATUS_TIP = [
             <h2 class="bo-h2 bo-thtip">Cohort revenue retention <InfoTip text="Share of a signup cohort’s starting MRR still billed each month after signup. Above 100% means expansion outgrew churn." label="About cohort retention" align="right" /></h2>
             <div class="bo-hint">% of cohort MRR remaining, by months since signup</div>
           </div>
-          <div class="bo-tablewrap">
-            <table class="bo-table bo-heat">
-              <thead><tr><th style="text-align: left">Cohort</th><th v-for="n in 6" :key="n" style="text-align: center">M{{ n - 1 }}</th></tr></thead>
-              <tbody>
-                <tr v-for="c in COHORTS" :key="c.label">
-                  <td style="text-align: left; font-weight: 600">{{ c.label }}</td>
-                  <td v-for="n in 6" :key="n" :style="{ background: heat(c.v[n - 1]), color: c.v[n - 1] > 95 ? '#0b2a66' : 'inherit' }">{{ c.v[n - 1] != null ? c.v[n - 1] + '%' : '' }}</td>
-                </tr>
-              </tbody>
-            </table>
+          <div class="bo-cohort" role="table" aria-label="Cohort revenue retention">
+            <div class="bo-cohort-row head" role="row"><span role="columnheader">Cohort</span><span v-for="n in 6" :key="n" role="columnheader">M{{ n - 1 }}</span></div>
+            <div v-for="c in COHORTS" :key="c.label" class="bo-cohort-row" role="row">
+              <span role="rowheader">{{ c.label }}</span>
+              <span v-for="n in 6" :key="n" role="cell" :class="{ cell: c.v[n - 1] != null }" :style="c.v[n - 1] != null ? { background: heat(c.v[n - 1]) } : null" :title="c.v[n - 1] != null ? `${c.label} · month ${n - 1}: ${c.v[n - 1]}% of starting MRR` : null">{{ c.v[n - 1] ?? '' }}</span>
+            </div>
           </div>
         </section>
       </div>
@@ -599,6 +607,11 @@ const STATUS_TIP = [
 
     <div class="bo-hint" aria-live="polite" style="min-height: 1px">
       <div v-if="toast" class="bo-banner" style="position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 70; box-shadow: 0 10px 30px rgba(15,23,42,.18)">{{ toast }}</div>
+    </div>
+
+    <div v-if="rowMenu" class="bo-menu bo-actmenu" role="menu" :aria-label="`Actions for ${rowMenu.inv.id}`" :style="{ position: 'fixed', left: rowMenu.x + 'px', top: rowMenu.y + 'px', right: 'auto', minWidth: '180px' }">
+      <button role="menuitem" @click.stop="runRow('view')">View invoice</button>
+      <button role="menuitem" @click.stop="runRow('download')">Download PDF</button>
     </div>
 
     <!-- ================= Invoice drawer ================= -->

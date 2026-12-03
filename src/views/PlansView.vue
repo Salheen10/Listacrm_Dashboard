@@ -42,7 +42,7 @@ const upsaleWorkspaces = computed(() => {
                 <td><Badge :value="row.signal" /></td>
               </tr>
               <tr v-if="store.planPerformance.length === 0">
-                <td colspan="8">No workspaces match the selected filters.</td>
+                <td colspan="8" class="bo-empty">No workspaces match the selected filters.</td>
               </tr>
             </tbody>
           </table>
@@ -61,7 +61,7 @@ const upsaleWorkspaces = computed(() => {
               </div>
               <div class="queue-meta">{{ w.users }} users · No add-ons purchased.</div>
             </div>
-            <div v-if="upsaleWorkspaces.length === 0" style="color: #666; font-size: 13px;">No immediate upsale opportunities found.</div>
+            <div v-if="upsaleWorkspaces.length === 0" class="bo-empty" style="font-size: 13px;">No immediate upsale opportunities found.</div>
           </div>
         </div>
       </div>
