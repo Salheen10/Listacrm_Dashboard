@@ -286,6 +286,10 @@ textarea.bo-in { min-height: 84px; resize: vertical; }
 .bo-tip.right::before { left: auto; right: 13px; }
 .bo-tip.center { left: 50%; transform: translateX(-50%); }
 .bo-tip.center::before { left: calc(50% - 5px); }
+/* Floating tooltip (InfoTip renders on <body>): fixed position, arrow follows the button */
+.bo-tip.bo-tip-float { position: fixed; z-index: 1000; transform: none; pointer-events: none; }
+.bo-tip.bo-tip-float::before { left: var(--arrow, 13px); right: auto; }
+.bo-tip.bo-tip-float.above::before { top: auto; bottom: -6px; transform: rotate(225deg); }
 .bo-thtip { display: inline-flex; align-items: center; gap: 6px; }
 
 /* ---------- Tabs ---------- */
