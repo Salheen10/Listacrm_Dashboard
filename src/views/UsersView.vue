@@ -48,7 +48,11 @@ const onboarded = computed(() => wsScoped.value.filter(w => w.onboarding.step >=
 const kpis = computed(() => {
   const a = act.value, p = prev.value, u = active.value
   const joined = u.filter(x => joinedWithin(x, 30)).length
+  const live = wsScoped.value.filter(w => w.lastActive < 30 * DAY).length
+  const newWs = wsScoped.value.filter(w => -daysFrom(w.since) <= 30).length
   return [
+    { id: 'workspaces', label: 'Workspaces', value: n(wsScoped.value.length), delta: { text: `↑ ${n(newWs)} signed up in 30 days`, tone: newWs ? 'up' : '' }, sub: `${n(live)} active in the last 30 days`,
+      help: 'Workspaces that are not cancelled (Active, Grace period and Suspended). Active: someone signed in and did something in the last 30 days.' },
     { id: 'users', label: 'Total users', value: n(u.length), delta: { text: `↑ ${n(joined)} joined in 30 days`, tone: joined ? 'up' : '' }, sub: `Across ${n(new Set(u.map(x => x.ws)).size)} workspaces`,
       help: 'Active users in workspaces that are not cancelled, owners included. Deactivated users and pending invitations are not counted.' },
     { id: 'activation', label: 'Activation rate', value: `${pct(onboarded.value, wsScoped.value.length)}%`, delta: { text: `${n(onboarded.value)} of ${n(wsScoped.value.length)} workspaces`, tone: '' }, sub: 'Finished all 4 onboarding steps',
@@ -102,10 +106,36 @@ const cohorts = computed(() => Array.from({ length: 8 }, (_, i) => {
 // Heat cell levels (Figma "Heat cell"): 1 is the strongest
 const cohortTone = p => `l${p >= 60 ? 1 : p >= 50 ? 2 : p >= 40 ? 3 : 4}`
 // Module adoption and low adoption (link to Customers, the list lives there)
+// BRD Usage Tracking: counters per workspace for the last 30 days, summed here (never one audit row per action)
+const liveWs = computed(() => wsScoped.value.filter(w => w.lastActive < 30 * DAY))
+const usageList = computed(() => liveWs.value.map(w => usageOf(w, cs.membersOf(w.id))))
+const sumOf = get => { const v = usageList.value.map(get); return { total: v.reduce((a, b) => a + b, 0), ws: v.filter(x => x > 0).length } }
+// Invitations sent in the last 30 days: accepted (joined), still pending, or expired
+const invites30 = computed(() => {
+  const m = [...wsIds.value].flatMap(ws => cs.membersOf(ws).map(x => ({ ...x, ws })))
+  const accepted = m.filter(x => !x.owner && x.joined && -daysFrom(x.joined) <= 30).length
+  const pending = m.filter(x => x.status === 'Invited' && x.invited && -daysFrom(x.invited) <= 30).length
+  const expired = m.filter(x => x.status === 'Invite expired' && x.invited && -daysFrom(x.invited) <= 30).length
+  const ws = new Set(m.filter(x => (x.invited && -daysFrom(x.invited) <= 30) || (!x.owner && x.joined && -daysFrom(x.joined) <= 30)).map(x => x.ws)).size
+  return { total: accepted + pending + expired, accepted, pending, expired, ws }
+})
+const created = computed(() => {
+  const t = (label, get, help) => ({ label, ...sumOf(get), help })
+  const inv = invites30.value
+  return [
+    t('Leads', u => u.leads.created, 'New leads added in any workspace (Lead Created).'),
+    t('External contacts', u => u.contacts.created, 'Lenders, title agents, inspectors and other partners added (External Contact Lifecycle).'),
+    t('Deals', u => u.deals.created, 'New deals added to a pipeline (Deal Status Changed → Created).'),
+    { label: 'Invitations sent', total: inv.total, ws: inv.ws, sub: `${n(inv.accepted)} accepted · ${n(inv.pending)} pending · ${n(inv.expired)} expired`, help: 'Invitations sent to join a workspace. Accepted: the person joined. Pending and expired invitations are managed in Customers → workspace → Invitations.' },
+    t('Drip campaigns', u => u.drip.created, 'New drip campaigns created (Drip Campaign Status → Created).'),
+    t('Social campaigns · Meta', u => u.social.campaigns, 'Social campaigns created for Facebook and Instagram (Social Campaign Status → Created).'),
+    t('Social posts', u => u.social.posts, 'Organic posts published (Organic Post Status → Published).'),
+    t('Google Ads campaigns', u => u.ads.google, 'Google Ads campaigns created from ListaCRM.')
+  ]
+})
 const modules = computed(() => {
-  const live = wsScoped.value.filter(w => w.lastActive < 30 * DAY)
-  // BRD Usage Tracking: counters per workspace for the last 30 days, summed here (never one audit row per action)
-  const us = live.map(w => usageOf(w, cs.membersOf(w.id)))
+  const live = liveWs.value
+  const us = usageList.value
   const rows = FEATURES.map(([name, get, category, help]) => {
     const vals = us.map(get)
     const using = vals.filter(v => v > 0).length
@@ -174,7 +204,7 @@ const months = computed(() => Array.from({ length: 6 }, (_, i) => {
       </div>
     </div>
 
-    <section class="bo-grid-4" aria-label="User KPIs">
+    <section class="bo-grid-5" aria-label="Workspace and user KPIs">
       <div v-for="k in kpis" :key="k.id" class="bo-card bo-kpi">
         <div class="bo-kpi-head">
           <div class="bo-kpi-label">{{ k.label }}</div>
@@ -183,6 +213,20 @@ const months = computed(() => Array.from({ length: 6 }, (_, i) => {
         <div class="bo-kpi-value">{{ k.value }}</div>
         <div class="bo-delta" :class="k.delta.tone">{{ k.delta.text }}</div>
         <div class="bo-hint">{{ k.sub }}</div>
+      </div>
+    </section>
+
+    <section class="bo-card bo-pad bo-stack" aria-label="Created in the last 30 days">
+      <div>
+        <h2 class="bo-h2 bo-thtip">Created in the last 30 days <InfoTip text="What people created across all workspaces in the last 30 days, from the BRD Usage Tracking counters. Invitations come from the workspace member lists." label="About created in the last 30 days" /></h2>
+        <div class="bo-hint">Totals across {{ n(liveWs.length) }} active workspaces · the line under each number is how many workspaces did it</div>
+      </div>
+      <div class="usr-tiles">
+        <div v-for="c in created" :key="c.label" class="usr-tile">
+          <div class="bo-between"><span class="bo-hint">{{ c.label }}</span><InfoTip :text="c.help" :label="`About ${c.label}`" align="right" /></div>
+          <strong class="usr-tile-v">{{ n(c.total) }}</strong>
+          <span class="bo-hint" style="font-size: 12px">{{ c.sub || `In ${n(c.ws)} workspaces` }}</span>
+        </div>
       </div>
     </section>
 
@@ -347,6 +391,11 @@ const months = computed(() => Array.from({ length: 6 }, (_, i) => {
 </template>
 
 <style scoped>
+.bo-grid-5 .bo-kpi-label { white-space: nowrap; }
+.usr-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.usr-tile { background: var(--bo-bg); border-radius: var(--bo-radius-md); padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; }
+.usr-tile-v { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
+@media (max-width: 1100px) { .usr-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .usr-low { display: flex; align-items: center; gap: 24px; }
 .usr-low > div:first-child { flex: 1; }
 .usr-low-v { display: flex; align-items: baseline; gap: 8px; }

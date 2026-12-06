@@ -168,6 +168,13 @@ const rowAct = (k, m) => { if (k === 'reactivate') reactivateMember(m); else ope
 const usage = computed(() => (w.value ? usageOf(w.value, members.value) : null))
 const ms = computed(() => (w.value ? milestones(w.value, members.value) : {}))
 const nn = x => (x ?? 0).toLocaleString('en-US')
+// One tile for both connections: shows the one that needs attention first
+const connections = u => {
+  const meta = u.social.reconnect ? 'Reconnect required' : u.social.campaigns || u.social.posts ? 'Connected' : 'Not connected'
+  return u.signals.calendarFailed ? { label: 'Connections', value: 'Calendar sync failed', sub: 'Meta and Google Calendar', tone: 'bad' }
+    : u.social.reconnect ? { label: 'Connections', value: 'Meta reconnect required', sub: 'Meta and Google Calendar', tone: 'warn' }
+    : { label: 'Connections', value: meta === 'Connected' ? 'All connected' : 'Meta not connected', sub: 'Meta and Google Calendar' }
+}
 const usageGroups = computed(() => {
   const u = usage.value, x = w.value
   if (!u) return []
@@ -204,11 +211,11 @@ const usageGroups = computed(() => {
       { label: 'Enrollments', value: nn(u.drip.enrollments), sub: `${nn(u.drip.enrolledNow)} still enrolled` },
       { label: 'Messages sent', value: nn(u.drip.email + u.drip.sms), sub: `${nn(u.drip.email)} Email · ${nn(u.drip.sms)} SMS` },
       { label: 'Plan limit', value: x.plan === 'Starter' ? '3' : x.plan === 'Growth' ? '10' : 'Unlimited', sub: 'Active drip campaigns allowed' }] },
-    { title: 'Social & integrations', help: 'Social Campaign Status, Organic Post Status, Social Account Connection and Calendar Connection.', tiles: [
-      { label: 'Social campaigns', value: nn(u.social.campaigns), sub: 'Created in the last 30 days' },
+    { title: 'Social & ads', help: 'Social Campaign Status, Organic Post Status and Google Ads campaigns, counted. Connections: Social Account Connection (Meta) and Calendar Connection (Google Calendar).', tiles: [
+      { label: 'Social campaigns · Meta', value: nn(u.social.campaigns), sub: 'Facebook and Instagram' },
       { label: 'Posts published', value: nn(u.social.posts), sub: 'Organic posts' },
-      { label: 'Social account', value: u.social.reconnect ? 'Reconnect required' : u.social.campaigns || u.social.posts ? 'Connected' : 'Not connected', sub: 'Meta connection', tone: u.social.reconnect ? 'warn' : '' },
-      { label: 'Google Calendar', value: u.signals.calendarFailed ? 'Sync failed' : 'Connected', sub: 'Calendar connection', tone: u.signals.calendarFailed ? 'bad' : '' }] }
+      { label: 'Google Ads campaigns', value: nn(u.ads.google), sub: 'Created from ListaCRM' },
+      connections(u)] }
   ]
 })
 

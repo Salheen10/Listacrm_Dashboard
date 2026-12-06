@@ -65,6 +65,9 @@ export function usageOf(w, members = []) {
   const usesSocial = rnd() < 0.36
   const directLeads = n(act30 * int(3, 22)), directContacts = n(act30 * int(0, 8))
   const extContacts = n(int(0, 4) * Math.max(1, act30))
+  // Google Ads has its own seed so adding it never shifts the other counters
+  const g = seeded(w.id + ':g')
+  const googleAds = g.rnd() < 0.22 ? n(g.int(1, 4)) : 0
   const delivered = dripEmail + directLeads + directContacts ? 94 + rnd() * 5 : 0
   const bounce = delivered ? Math.min(100 - delivered, 0.5 + rnd() * 3) : 0
   return {
@@ -77,6 +80,7 @@ export function usageOf(w, members = []) {
     email: { direct: directLeads + directContacts, directLeads, directContacts, drip: dripEmail, delivered: +delivered.toFixed(1), bounce: +bounce.toFixed(1), complaints: delivered ? +(rnd() * 0.3).toFixed(1) : 0 },
     drip: { created: dripActive ? n(int(0, dripActive)) : 0, active: dripActive, enrollments: dripEnroll, enrolledNow: Math.round(dripEnroll * (0.4 + rnd() * 0.4)), email: dripEmail, sms: dripActive && rnd() < 0.4 ? n(int(5, 80)) : 0 },
     social: { campaigns: usesSocial ? n(int(1, 5)) : 0, posts: usesSocial ? n(int(2, 22)) : 0, reconnect: usesSocial && rnd() < 0.18 },
+    ads: { google: googleAds },
     contacts: { created: extContacts, linked: Math.round(extContacts * (0.8 + rnd() * 1.4)), dealPct: dealsCreated ? int(20, 85) : 0 },
     signals: { loginFailed: rnd() < 0.14, exportDone: rnd() < 0.1, calendarFailed: rnd() < 0.08 }
   }
@@ -96,7 +100,10 @@ export const FEATURES = [
   ['Direct emails sent', u => u.email.direct, 'Email & Deliverability', 'One-to-one emails sent from a lead or external contact (Direct Email).'],
   ['Drip emails sent', u => u.drip.email, 'Drip Campaigns & Automation', 'Automated emails sent by drip campaigns.'],
   ['Drip enrollments', u => u.drip.enrollments, 'Drip Campaigns & Automation', 'Leads enrolled in a drip campaign.'],
+  ['Drip campaigns created', u => u.drip.created, 'Drip Campaigns & Automation', 'New drip campaigns created (Drip Campaign Status → Created).'],
+  ['Social campaigns created', u => u.social.campaigns, 'Social Media', 'Social campaigns created for Meta (Facebook and Instagram) (Social Campaign Status → Created).'],
   ['Social posts published', u => u.social.posts, 'Social Media', 'Organic posts published (Organic Post Status → Published).'],
+  ['Google Ads campaigns created', u => u.ads.google, 'Social Media', 'Google Ads campaigns created from ListaCRM.'],
   ['External contacts created', u => u.contacts.created, 'External Contacts', 'Lenders, title agents, inspectors and other partners added (External Contact Lifecycle).'],
   ['External contacts linked to deals', u => u.contacts.linked, 'Deals', 'External contacts linked to a deal (Deal Relationship Changed).']
 ]
