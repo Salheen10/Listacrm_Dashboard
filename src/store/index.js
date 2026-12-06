@@ -116,8 +116,7 @@ export const useAppStore = defineStore('app', {
     filters: {
       dateRange: 'month',
       plan: 'all'
-    },
-    isMvpMode: false
+    }
   }),
   getters: {
     filteredWorkspaces(state) {
@@ -282,7 +281,6 @@ export const useAppStore = defineStore('app', {
     }
   },
   actions: {
-    setFilter(key, value) { this.filters[key] = value; },
-    toggleMvpMode() { this.isMvpMode = !this.isMvpMode; }
+    setFilter(key, value) { this.filters[key] = value; }
   }
 })
