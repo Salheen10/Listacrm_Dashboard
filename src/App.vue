@@ -56,7 +56,7 @@ const sections = computed(() => [
   },
   {
     title: 'Settings',
-    items: [{ label: 'Operators', icon: 'operators' }]
+    items: [{ name: 'operators', label: 'Operators', icon: 'operators' }]
   },
   {
     title: 'More',

@@ -170,7 +170,7 @@ const reset = () => {
             <button v-for="[id, label] in MIX_BYS" :key="id" class="bo-seg" :class="{ on: mixBy === id }" :aria-pressed="mixBy === id" @click="mixBy = id">{{ label }}</button>
           </div>
         </div>
-        <div class="bo-segs compact" role="group" aria-label="Economics view">
+        <div class="bo-segs pill" role="group" aria-label="Economics view">
           <button v-for="[id, label] in MIX_MODES" :key="id" class="bo-seg" :class="{ on: mixMode === id }" :aria-pressed="mixMode === id" @click="mixMode = id">{{ label }}</button>
         </div>
         <div class="bo-rowflex" style="gap: 20px">

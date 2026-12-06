@@ -148,6 +148,11 @@ textarea.bo-in { min-height: 84px; resize: vertical; }
 .bo-seg:hover { background: var(--bo-hover); }
 .bo-seg.on { background: var(--bo-primary-soft); border-color: var(--bo-primary); color: var(--bo-primary-dark); position: relative; }
 .bo-segs.compact .bo-seg { flex: none; min-height: 34px; padding: 0 12px; }
+/* Pill variant: same look as .bo-tabs (grey track, white option when selected). Used for view filters inside a card. */
+.bo-segs.pill { display: inline-flex; align-self: flex-start; gap: 4px; background: var(--bo-tabs); border-radius: 10px; padding: 4px; }
+.bo-segs.pill .bo-seg { flex: none; min-height: 32px; padding: 0 12px; margin: 0; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--bo-muted); }
+.bo-segs.pill .bo-seg:hover { color: var(--bo-text); }
+.bo-segs.pill .bo-seg.on { background: #fff; color: var(--bo-text); border-color: var(--bo-line); box-shadow: var(--bo-shadow-tab); }
 
 .bo-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--bo-line-strong); background: #fff; color: #3b4658; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .bo-chip:hover { background: var(--bo-hover); }

@@ -13,7 +13,7 @@ import { PLANS, planById } from '../data/catalog'
 import { addDays, daysFrom } from '../data/subscriptions'
 import { TYPES, ONBOARDING_STEPS } from '../data/customers'
 import { activity, trend, adoption, joinedWithin, DAY, TODAY } from '../data/users'
-import { usageOf, milestones, MILESTONES, FEATURES } from '../data/usage'
+import { usageOf, milestones, MILESTONES, FEATURES, CATEGORIES } from '../data/usage'
 
 const app = useAppStore()
 const cs = useCustomersStore()
@@ -25,15 +25,26 @@ const n = x => x.toLocaleString('en-US')
 const shortDate = iso => fmtDate(iso).replace(/, \d{4}$/, '')
 const planColor = id => planById(id)?.color || '#94a3b8'
 
-/* ---------- Scope (page filters) ---------- */
-const type = ref('all')
+/* ---------- Scope (page filters, kept in the URL so a view can be shared) ---------- */
+const q0 = route.query
+const type = ref(TYPES.some(t => t.id === q0.type) ? q0.type : 'all')
+const wsStatus = ref(typeof q0.status === 'string' ? q0.status : 'all')
 const inPlanType = w => (app.filters.plan === 'all' || w.plan === app.filters.plan) && (type.value === 'all' || w.type === type.value)
 const wsAll = computed(() => cs.list.filter(inPlanType)) // cancelled included: signups and churn need them
-const wsScoped = computed(() => wsAll.value.filter(w => w.access !== 'Cancelled'))
+const wsOpen = computed(() => wsAll.value.filter(w => w.access !== 'Cancelled'))
+// Workspace status options come from the data, with counts, so an empty option is never offered blindly
+const STATUS_TIP = 'Active: paid and working. Grace period: the last payment failed and ListaCRM is retrying. Cancelling: ends at the end of the paid period. Suspended: nobody can sign in.'
+const statusOpts = computed(() => {
+  const by = {}
+  for (const w of wsOpen.value) by[w.access] = (by[w.access] || 0) + 1
+  return ['Active', 'Grace period', 'Cancelling', 'Suspended'].filter(x => by[x] != null || wsStatus.value === x).map(x => ({ id: x, count: by[x] || 0 }))
+})
+const wsScoped = computed(() => wsOpen.value.filter(w => wsStatus.value === 'all' || w.access === wsStatus.value))
 const wsIds = computed(() => new Set(wsScoped.value.map(w => w.id)))
 const people = computed(() => cs.users.filter(u => wsIds.value.has(u.ws) && (u.status === 'Active' || u.status === 'Deactivated')))
 const active = computed(() => people.value.filter(u => u.status === 'Active'))
-const resetPage = () => { app.filters.plan = 'all'; type.value = 'all' }
+const pageFiltered = computed(() => app.filters.plan !== 'all' || type.value !== 'all' || wsStatus.value !== 'all')
+const resetPage = () => { app.filters.plan = 'all'; type.value = 'all'; wsStatus.value = 'all' }
 
 /* ---------- KPIs (same four as the live page) ---------- */
 const act = computed(() => activity(active.value))
@@ -52,7 +63,7 @@ const kpis = computed(() => {
   const newWs = wsScoped.value.filter(w => -daysFrom(w.since) <= 30).length
   return [
     { id: 'workspaces', label: 'Workspaces', value: n(wsScoped.value.length), delta: { text: `↑ ${n(newWs)} signed up in 30 days`, tone: newWs ? 'up' : '' }, sub: `${n(live)} active in the last 30 days`,
-      help: 'Workspaces that are not cancelled (Active, Grace period and Suspended). Active: someone signed in and did something in the last 30 days.' },
+      help: 'Workspaces that are not cancelled (Active, Grace period, Cancelling and Suspended). Active: someone signed in and did something in the last 30 days.' },
     { id: 'users', label: 'Total users', value: n(u.length), delta: { text: `↑ ${n(joined)} joined in 30 days`, tone: joined ? 'up' : '' }, sub: `Across ${n(new Set(u.map(x => x.ws)).size)} workspaces`,
       help: 'Active users in workspaces that are not cancelled, owners included. Deactivated users and pending invitations are not counted.' },
     { id: 'activation', label: 'Activation rate', value: `${pct(onboarded.value, wsScoped.value.length)}%`, delta: { text: `${n(onboarded.value)} of ${n(wsScoped.value.length)} workspaces`, tone: '' }, sub: 'Finished all 4 onboarding steps',
@@ -145,6 +156,33 @@ const modules = computed(() => {
   const sites = adoption(wsScoped.value).filter(m => /microsite|idx/i.test(m.name)).map(m => ({ ...m, total: null, category: 'Microsite, Domain & SSL' }))
   return { live: live.length, list: [...rows, ...sites].sort((a, b) => b.pct - a.pct) }
 })
+// Feature usage table: search, category, adoption level and sort, all in the URL
+const ADOPTION = [['high', 'High · 60% or more', p => p >= 60], ['medium', 'Medium · 30–59%', p => p >= 30 && p < 60], ['low', 'Low · under 30%', p => p < 30]]
+const FSORTS = [['share', 'Share (high to low)'], ['total', 'Total (high to low)'], ['ws', 'Workspaces (high to low)'], ['avg', 'Per workspace (high to low)'], ['name', 'Feature (A to Z)']]
+const fq = ref(typeof q0.fq === 'string' ? q0.fq : '')
+const fcat = ref(CATEGORIES.includes(q0.fcat) ? q0.fcat : 'all')
+const fadopt = ref(ADOPTION.some(a => a[0] === q0.fadopt) ? q0.fadopt : 'all')
+const fsort = ref(FSORTS.some(x => x[0] === q0.fsort) ? q0.fsort : 'share')
+const featRows = computed(() => modules.value.list.map(m => ({ ...m, avg: m.total != null && m.count ? m.total / m.count : null })))
+const catCounts = computed(() => { const by = {}; for (const m of featRows.value) by[m.category] = (by[m.category] || 0) + 1; return by })
+const usedCats = computed(() => CATEGORIES.filter(c => catCounts.value[c]).sort((a, b) => a.localeCompare(b)))
+const adoptCount = id => featRows.value.filter(m => ADOPTION.find(a => a[0] === id)[2](m.pct) && (fcat.value === 'all' || m.category === fcat.value)).length
+const featView = computed(() => {
+  const t = fq.value.trim().toLowerCase()
+  const test = ADOPTION.find(a => a[0] === fadopt.value)?.[2]
+  const list = featRows.value.filter(m => (!t || `${m.name} ${m.category}`.toLowerCase().includes(t)) && (fcat.value === 'all' || m.category === fcat.value) && (!test || test(m.pct)))
+  const by = { share: m => m.pct, total: m => m.total ?? -1, ws: m => m.count, avg: m => m.avg ?? -1 }
+  return fsort.value === 'name' ? [...list].sort((a, b) => a.name.localeCompare(b.name)) : [...list].sort((a, b) => by[fsort.value](b) - by[fsort.value](a) || a.name.localeCompare(b.name))
+})
+const featFiltered = computed(() => !!fq.value.trim() || fcat.value !== 'all' || fadopt.value !== 'all')
+const clearFeat = () => { fq.value = ''; fcat.value = 'all'; fadopt.value = 'all' }
+const ariaSort = k => (fsort.value === k ? (k === 'name' ? 'ascending' : 'descending') : 'none')
+const sortMark = k => (fsort.value === k ? (k === 'name' ? ' ↑' : ' ↓') : '')
+const avgText = v => (v == null ? '—' : v >= 100 ? n(Math.round(v)) : v.toFixed(1))
+watch([type, wsStatus, fq, fcat, fadopt, fsort], ([t, st, q, c, a, so]) => {
+  const keep = { ...route.query, type: t === 'all' ? undefined : t, status: st === 'all' ? undefined : st, fq: q.trim() || undefined, fcat: c === 'all' ? undefined : c, fadopt: a === 'all' ? undefined : a, fsort: so === 'share' ? undefined : so }
+  router.replace({ query: Object.fromEntries(Object.entries(keep).filter(([, v]) => v !== undefined)) })
+})
 const quiet = computed(() => wsScoped.value.map(w => {
   const us = active.value.filter(u => u.ws === w.id)
   return { w, n: us.length, wau: us.filter(u => u.lastActive < 7 * DAY).length }
@@ -200,7 +238,14 @@ const months = computed(() => Array.from({ length: 6 }, (_, i) => {
             <option v-for="t in TYPES" :key="t.id" :value="t.id">{{ t.id }}</option>
           </select>
         </div>
-        <button class="bo-btn" :disabled="app.filters.plan === 'all' && type === 'all'" @click="resetPage">Clear filters</button>
+        <div style="width: 170px">
+          <div class="bo-flabel bo-thtip"><label for="usr-status">Status</label><InfoTip :text="STATUS_TIP" label="What each workspace status means" align="right" /></div>
+          <select id="usr-status" v-model="wsStatus" class="bo-in">
+            <option value="all">All statuses</option>
+            <option v-for="o in statusOpts" :key="o.id" :value="o.id" :disabled="!o.count && wsStatus !== o.id">{{ o.id }} ({{ n(o.count) }})</option>
+          </select>
+        </div>
+        <button class="bo-btn" :disabled="!pageFiltered" @click="resetPage">Clear filters</button>
       </div>
     </div>
 
@@ -320,23 +365,65 @@ const months = computed(() => Array.from({ length: 6 }, (_, i) => {
         <RouterLink class="bo-btn" :to="{ name: 'customers', query: { act: 'low' } }">Open in Customers</RouterLink>
       </div>
 
-      <div class="bo-card bo-pad bo-stack">
+      <div class="bo-card bo-pad bo-stack" id="feature-usage">
         <div>
           <h2 class="bo-h2 bo-thtip">Feature usage · 30 days <InfoTip text="From the BRD Usage Tracking sheet: each workspace counts how often a feature was used in the last 30 days, and the totals are added up here. High-volume usage is counted, not written to the audit log. Microsite and IDX website come from the workspace record." label="About feature usage" /></h2>
-          <div class="bo-hint">{{ n(modules.live) }} active workspaces · share that used each feature, and the total count</div>
+          <div class="bo-hint">{{ n(modules.live) }} active workspaces · how many used each feature, how often, and their share</div>
         </div>
-        <div class="bo-tablewrap">
+        <div class="bo-filters">
+          <div class="bo-fsearch">
+            <label class="bo-flabel" for="feat-q">Search</label>
+            <input id="feat-q" v-model="fq" class="bo-in" type="search" placeholder="Feature or category" />
+          </div>
+          <div>
+            <div class="bo-flabel bo-thtip"><label for="feat-cat">Category</label><InfoTip text="BRD Category Map: the product area each feature belongs to." label="About categories" /></div>
+            <select id="feat-cat" v-model="fcat" class="bo-in">
+              <option value="all">All categories</option>
+              <option v-for="c in usedCats" :key="c" :value="c">{{ c }} ({{ catCounts[c] }})</option>
+            </select>
+          </div>
+          <div>
+            <div class="bo-flabel bo-thtip"><label for="feat-adopt">Adoption</label><InfoTip text="Share of active workspaces that used the feature in the last 30 days. High: 60% or more. Medium: 30–59%. Low: under 30%." label="About adoption levels" /></div>
+            <select id="feat-adopt" v-model="fadopt" class="bo-in">
+              <option value="all">All levels</option>
+              <option v-for="a in ADOPTION" :key="a[0]" :value="a[0]" :disabled="!adoptCount(a[0]) && fadopt !== a[0]">{{ a[1] }} ({{ adoptCount(a[0]) }})</option>
+            </select>
+          </div>
+          <div>
+            <label class="bo-flabel" for="feat-sort">Sort by</label>
+            <select id="feat-sort" v-model="fsort" class="bo-in"><option v-for="x in FSORTS" :key="x[0]" :value="x[0]">{{ x[1] }}</option></select>
+          </div>
+          <div class="bo-factions">
+            <button class="bo-btn" :disabled="!featFiltered" @click="clearFeat">Clear filters</button>
+          </div>
+        </div>
+        <div class="bo-hint" role="status">Showing {{ n(featView.length) }} of {{ n(featRows.length) }} features</div>
+        <div v-if="featView.length" class="bo-tablewrap">
           <table class="bo-table dense">
-            <thead><tr><th>Feature</th><th class="num" style="width: 110px">Total</th><th class="num" style="width: 110px">Workspaces</th><th style="width: 36%">Share of active workspaces</th></tr></thead>
+            <thead>
+              <tr>
+                <th :aria-sort="ariaSort('name')"><button class="bo-sortbtn" @click="fsort = 'name'">Feature<span aria-hidden="true">{{ sortMark('name') }}</span></button></th>
+                <th class="bo-num" style="width: 110px" :aria-sort="ariaSort('total')"><button class="bo-sortbtn" @click="fsort = 'total'">Total<span aria-hidden="true">{{ sortMark('total') }}</span></button></th>
+                <th class="bo-num" style="width: 120px" :aria-sort="ariaSort('ws')"><button class="bo-sortbtn" @click="fsort = 'ws'">Workspaces<span aria-hidden="true">{{ sortMark('ws') }}</span></button></th>
+                <th class="bo-num" style="width: 140px" :aria-sort="ariaSort('avg')"><span class="bo-thtip" style="justify-content: flex-end"><button class="bo-sortbtn" @click="fsort = 'avg'">Per workspace<span aria-hidden="true">{{ sortMark('avg') }}</span></button><InfoTip text="Average count among the workspaces that used the feature: Total ÷ Workspaces." label="About per workspace" align="right" /></span></th>
+                <th style="width: 30%" :aria-sort="ariaSort('share')"><button class="bo-sortbtn" @click="fsort = 'share'">Share of active workspaces<span aria-hidden="true">{{ sortMark('share') }}</span></button></th>
+              </tr>
+            </thead>
             <tbody>
-              <tr v-for="m in modules.list" :key="m.name" :title="m.help">
+              <tr v-for="m in featView" :key="m.name">
                 <td><div style="font-weight: 600">{{ m.name }}</div><div class="bo-sub2">{{ m.category }}</div></td>
-                <td class="num">{{ m.total == null ? '—' : n(m.total) }}</td>
-                <td class="num">{{ n(m.count) }}</td>
+                <td class="bo-num">{{ m.total == null ? '—' : n(m.total) }}</td>
+                <td class="bo-num">{{ n(m.count) }}</td>
+                <td class="bo-num">{{ avgText(m.avg) }}</td>
                 <td><div class="usr-share"><strong>{{ m.pct }}%</strong><div class="bo-bar"><div :style="{ width: m.pct + '%' }"></div></div></div></td>
               </tr>
             </tbody>
           </table>
+        </div>
+        <div v-else class="bo-empty usr-empty" role="status">
+          <strong>No features match these filters</strong>
+          <span class="bo-hint">Try another search, category or adoption level.</span>
+          <button class="bo-btn" @click="clearFeat">Clear filters</button>
         </div>
       </div>
     </section>
@@ -392,6 +479,7 @@ const months = computed(() => Array.from({ length: 6 }, (_, i) => {
 
 <style scoped>
 .bo-grid-5 .bo-kpi-label { white-space: nowrap; }
+.usr-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .usr-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 .usr-tile { background: var(--bo-bg); border-radius: var(--bo-radius-md); padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; }
 .usr-tile-v { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }

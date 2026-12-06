@@ -25,6 +25,8 @@ const router = createRouter({
     { path: '/communications', name: 'communications', component: () => import('../views/CommunicationsView.vue'), meta: { ownHeader: true } },
     { path: '/compliance', name: 'compliance', component: () => import('../views/ComplianceView.vue'), meta: { ownHeader: true } },
     { path: '/ops', name: 'ops', component: () => import('../views/OpsView.vue') },
+    { path: '/settings/operators', name: 'operators', component: () => import('../views/OperatorsView.vue'), meta: { ownHeader: true } },
+    { path: '/operators', redirect: '/settings/operators' },
     { path: '/audit', name: 'audit', component: () => import('../views/AuditView.vue') }
   ]
 })
