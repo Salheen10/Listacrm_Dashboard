@@ -13,6 +13,7 @@ import { subTone, subNote, ago, seatLevel, entitlements, daysFrom, TODAY } from 
 import { ONBOARDING_STEPS, SUSPEND_REASONS, CANCEL_REASONS, ROLES, ROLE_HELP } from '../data/customers'
 import { useIdxStore } from '../store/idx'
 import { siteState, statusOf, isPaid, MLS } from '../data/idx'
+import { usageOf, systemEvents, milestones, MILESTONES, CATEGORIES, LEVELS, LEVEL_TONE, ACTORS, OPERATOR_EVENTS } from '../data/usage'
 
 const cs = useCustomersStore()
 const idx = useIdxStore()
@@ -46,7 +47,7 @@ const kpis = computed(() => {
 })
 
 /* ---------- Tabs ---------- */
-const TABS = [['overview', 'Overview'], ['members', 'Members'], ['invites', 'Invitations'], ['websites', 'Websites'], ['billing', 'Billing'], ['audit', 'Audit log'], ['notes', 'Notes']]
+const TABS = [['overview', 'Overview'], ['usage', 'Usage'], ['members', 'Members'], ['invites', 'Invitations'], ['websites', 'Websites'], ['billing', 'Billing'], ['audit', 'Audit log'], ['notes', 'Notes']]
 const tab = ref(TABS.some(t => t[0] === route.query.tab) ? route.query.tab : 'overview')
 watch(tab, t => router.replace({ query: { ...route.query, tab: t } }))
 const onTabKey = (e, i) => {
@@ -163,30 +164,96 @@ const funnel = computed(() => {
 const fpct = (a, b) => (b ? Math.round((a / b) * 100) : 0)
 const rowAct = (k, m) => { if (k === 'reactivate') reactivateMember(m); else openDlg(k, { member: m, newEmail: '', note: '' }) }
 
-/* ---------- Audit log: operator actions and IDX request changes for this workspace ---------- */
-const AREA = {
-  'Suspended workspace': 'Workspace', 'Reactivated workspace': 'Workspace', 'Scheduled cancellation': 'Workspace', 'Withdrew cancellation': 'Workspace', 'Edited workspace profile': 'Workspace',
-  'Invited user': 'Members', 'Cancelled invitation': 'Members', 'Resent invitation': 'Members', 'Restored invitation': 'Members', 'Deactivated user': 'Members', 'Reactivated user': 'Members', 'Sent password reset': 'Members', 'Changed user email': 'Members',
-  'Added internal note': 'Notes'
-}
-const AREAS = ['Workspace', 'Members', 'IDX requests', 'Notes']
+/* ---------- Usage (BRD Usage Tracking: counters for the last 30 days, never one row per action) ---------- */
+const usage = computed(() => (w.value ? usageOf(w.value, members.value) : null))
+const ms = computed(() => (w.value ? milestones(w.value, members.value) : {}))
+const nn = x => (x ?? 0).toLocaleString('en-US')
+const usageGroups = computed(() => {
+  const u = usage.value, x = w.value
+  if (!u) return []
+  const hasMls = x.addons.some(a => a.id.startsWith('IDX'))
+  return [
+    { title: 'Engagement', help: 'Active means someone signed in and did something in the CRM.', tiles: [
+      { label: 'Active users', value: nn(u.activeUsers.month), sub: `of ${u.activeUsers.seats} seats this month · ${u.activeUsers.week} this week · ${u.activeUsers.day} today` },
+      { label: 'Last active', value: u.lastActive == null ? 'Never' : ago(u.lastActive), sub: 'Most recent action by anyone in the workspace' },
+      { label: 'Seat utilization', value: `${u.activeUsers.seats ? Math.round((100 * u.activeUsers.users) / u.activeUsers.seats) : 0}%`, sub: `${u.activeUsers.users} active users / ${u.activeUsers.seats} paid seats` },
+      { label: 'Pending invitations', value: nn(pendingInvites.value), sub: `${invites.value.length - pendingInvites.value} expired · see the Invitations tab` }] },
+    { title: 'First value', help: 'Milestones from the audit log: Workspace Created, First Login, First Lead Created, First Deal Created.', tiles: MILESTONES.map(([k, l]) => ({ label: l, value: ms.value[k] ? fmtDate(ms.value[k]) : 'Not yet', sub: ms.value[k] ? `${-daysFrom(ms.value[k]) === 0 ? 'Today' : `${-daysFrom(ms.value[k])} days ago`}` : k === 'firstLead' ? 'Offer help importing leads' : k === 'firstDeal' ? 'Pipeline not used yet' : 'No first login yet', tone: ms.value[k] ? '' : 'warn' })) },
+    { title: 'Leads & routing', help: 'Lead Created, Lead Assignment Changed, Buyer Profile and Buyer Match Result, counted.', tiles: [
+      { label: 'Leads created', value: nn(u.leads.created), sub: 'New leads in the last 30 days' },
+      { label: 'Lead assignments', value: nn(u.leads.assigned), sub: `assigned · ${u.leads.unassigned} unassigned${u.leads.routing ? ` · ${u.leads.autoAssigned} by routing` : ''}`, tone: u.leads.unassigned ? 'warn' : '' },
+      { label: 'Buyer profiles created', value: nn(u.leads.buyerProfiles), sub: 'Buyer workflow adoption' },
+      { label: 'Buyer matches found', value: nn(u.leads.buyerMatches), sub: 'Qualifying matches' }] },
+    { title: 'Deals & contacts', help: 'Deal Status Changed, Deal Relationship Changed and External Contact Lifecycle, counted.', tiles: [
+      { label: 'Deals created', value: nn(u.deals.created), sub: 'Pipeline adoption' },
+      { label: 'Closed won', value: nn(u.deals.closedWon), sub: `${money(u.deals.value)} deal value` },
+      { label: 'External contacts created', value: nn(u.contacts.created), sub: 'Lenders, title agents, inspectors…' },
+      { label: 'Contacts linked to deals', value: nn(u.contacts.linked), sub: `${u.contacts.dealPct}% of active deals have one` }] },
+    { title: 'Activities & listings', help: 'CRM Activity Logged, Task Status, Manual Listing Lifecycle and MLS Listing Sync Status.', tiles: [
+      { label: 'Activities logged', value: nn(u.activities.logged), sub: 'Calls, notes, meetings, showings' },
+      { label: 'Tasks completed', value: nn(u.activities.tasksDone), sub: `${u.activities.tasksOverdue} overdue`, tone: u.activities.tasksOverdue > 10 ? 'warn' : '' },
+      { label: 'Manual listings created', value: nn(u.listings.manual), sub: 'Separate from MLS-synced listings' },
+      { label: 'MLS sync health', value: !hasMls ? 'No MLS feed' : u.listings.mlsHealthy ? 'Healthy' : 'Failing', sub: !hasMls ? 'No IDX add-on' : u.listings.mlsHealthy ? `Last sync ${u.listings.mlsMinutes} min ago` : 'Last sync failed today', tone: hasMls && !u.listings.mlsHealthy ? 'bad' : '' }] },
+    { title: 'Email', help: 'Direct Email, Email Delivery Result and Email Domain Setup, counted. Every delivered email is a counter here, not an audit row.', tiles: [
+      { label: 'Emails sent', value: nn(u.email.direct + u.email.drip), sub: `${nn(u.email.direct)} Direct · ${nn(u.email.drip)} Drip` },
+      { label: 'Delivery health', value: u.email.delivered ? `${u.email.delivered}%` : '—', sub: u.email.delivered ? `Bounce ${u.email.bounce}% · Complaints ${u.email.complaints}%` : 'No email sent' },
+      { label: 'Direct emails', value: nn(u.email.direct), sub: `${nn(u.email.directLeads)} from leads · ${nn(u.email.directContacts)} from contacts` },
+      { label: 'Email domain', value: x.web.emailDomain, sub: x.web.emailDomain === 'Verified' ? 'SPF, DKIM and DMARC pass' : 'Branded sending not set up', tone: x.web.emailDomain === 'Verified' ? '' : 'warn' }] },
+    { title: 'Drip campaigns', help: 'Drip Campaign Status plus enrollment and message counters.', tiles: [
+      { label: 'Active campaigns', value: nn(u.drip.active), sub: `${u.drip.created} created in the last 30 days` },
+      { label: 'Enrollments', value: nn(u.drip.enrollments), sub: `${nn(u.drip.enrolledNow)} still enrolled` },
+      { label: 'Messages sent', value: nn(u.drip.email + u.drip.sms), sub: `${nn(u.drip.email)} Email · ${nn(u.drip.sms)} SMS` },
+      { label: 'Plan limit', value: x.plan === 'Starter' ? '3' : x.plan === 'Growth' ? '10' : 'Unlimited', sub: 'Active drip campaigns allowed' }] },
+    { title: 'Social & integrations', help: 'Social Campaign Status, Organic Post Status, Social Account Connection and Calendar Connection.', tiles: [
+      { label: 'Social campaigns', value: nn(u.social.campaigns), sub: 'Created in the last 30 days' },
+      { label: 'Posts published', value: nn(u.social.posts), sub: 'Organic posts' },
+      { label: 'Social account', value: u.social.reconnect ? 'Reconnect required' : u.social.campaigns || u.social.posts ? 'Connected' : 'Not connected', sub: 'Meta connection', tone: u.social.reconnect ? 'warn' : '' },
+      { label: 'Google Calendar', value: u.signals.calendarFailed ? 'Sync failed' : 'Connected', sub: 'Calendar connection', tone: u.signals.calendarFailed ? 'bad' : '' }] }
+  ]
+})
+
+/* ---------- Audit log (BRD: Category · Event · Status · Details · Actor · Follow-up · Reference) ---------- */
 const log = computed(() => cs.log.filter(e => e.ws === w.value?.id))
+const opEvents = computed(() => log.value.map(e => {
+  const m = OPERATOR_EVENTS[e.action] || ['Workspace & Onboarding', e.action, 'Done', 'Success']
+  return { at: e.at, category: m[0], event: m[1], status: m[2], level: m[3], followUp: m[4] || null, actor: e.actor, actorType: 'Operator', detail: e.detail, ref: null }
+}))
 const idxEvents = computed(() => (w.value ? idx.ofWorkspace(w.value.id).flatMap(r => r.history.map(h => ({
-  at: h.at, actor: h.by, area: 'IDX requests', ws: w.value.id, req: r.id,
-  action: h.kind === 'submitted' ? 'IDX request submitted' : h.kind === 'rejected' ? 'Rejected IDX request' : h.kind === 'undo' ? 'Undid IDX request change' : 'Changed IDX request status',
-  detail: `${r.id} · ${r.domain}${h.from ? ` · ${h.from} → ${h.to}` : ''}${h.note ? ' · ' + h.note : ''}`,
-  tone: h.kind === 'rejected' ? 'bad' : h.to === 'Published' ? 'ok' : 'info'
+  at: h.at, category: 'IDX / MLS & Verification', event: 'IDX Request Status',
+  status: h.kind === 'submitted' ? 'Submitted' : h.kind === 'rejected' ? 'Rejected' : h.kind === 'undo' ? 'Change undone' : h.to,
+  level: h.kind === 'rejected' ? 'Failed' : h.to === 'Published' ? 'Success' : 'Pending',
+  actor: h.by, actorType: h.kind === 'submitted' || members.value.some(m => m.name === h.by) ? 'User' : 'Operator',
+  detail: h.kind === 'submitted' ? `IDX request for ${r.domain} was submitted.` : `IDX request for ${r.domain} moved to ${h.kind === 'rejected' ? 'Rejected' : h.to}${h.from ? ` (was ${h.from})` : ''}.${h.note ? ' ' + h.note : ''}`,
+  ref: r.id, followUp: h.kind === 'rejected' ? 'Rejected request — CS to review' : null
 }))) : []))
-const auditAll = computed(() => [...log.value.map(e => ({ ...e, area: AREA[e.action] || 'Workspace' })), ...idxEvents.value].sort((a, b) => (a.at < b.at ? 1 : -1)))
-const aq = ref(''), aArea = ref('all'), aWhen = ref('all')
-const AWHEN = [['7', 'Last 7 days'], ['30', 'Last 30 days'], ['90', 'Last 90 days']]
+const siteEvents = computed(() => sites.value.filter(x => x.site.label === 'Published' && x.r.microsite.publishedAt).map(x => ({
+  at: x.r.microsite.publishedAt.length > 10 ? x.r.microsite.publishedAt : x.r.microsite.publishedAt + 'T10:00', category: 'Microsite, Domain & SSL', event: 'Microsite Publish Status', status: 'Published', level: 'Success',
+  actor: w.value.owner || 'Owner', actorType: 'User', detail: `Microsite ${x.r.domain} is now Published.`, ref: x.r.id, followUp: null
+})))
+const auditAll = computed(() => (w.value ? [...systemEvents(w.value, members.value, invoices.value, usage.value), ...opEvents.value, ...idxEvents.value, ...siteEvents.value] : []).sort((a, b) => (a.at < b.at ? 1 : -1)))
+const aq = ref(''), aWhen = ref('all'), aCat = ref('all'), aLevel = ref('all'), aActor = ref('all'), aFollow = ref(route.query.follow === 'yes' ? 'yes' : 'all'), aMore = ref(aFollow.value !== 'all')
+const AWHEN = [['today', 'Today'], ['7', 'Last 7 days'], ['mtd', 'Month to date'], ['30', 'Last 30 days']]
+const inWhen = e => {
+  if (aWhen.value === 'all') return true
+  if (aWhen.value === 'mtd') return e.at.slice(0, 7) === TODAY.slice(0, 7)
+  const d = -daysFrom(e.at.slice(0, 10))
+  return aWhen.value === 'today' ? d === 0 : d <= +aWhen.value
+}
 const auditRows = computed(() => {
   const t = aq.value.trim().toLowerCase()
-  return auditAll.value.filter(e => (!t || `${e.action} ${e.detail} ${e.actor}`.toLowerCase().includes(t)) && (aArea.value === 'all' || e.area === aArea.value) &&
-    (aWhen.value === 'all' || -daysFrom(e.at.slice(0, 10)) <= +aWhen.value))
+  return auditAll.value.filter(e => (!t || `${e.event} ${e.status} ${e.detail} ${e.actor} ${e.ref || ''}`.toLowerCase().includes(t)) && inWhen(e) &&
+    (aCat.value === 'all' || e.category === aCat.value) && (aLevel.value === 'all' || e.level === aLevel.value) &&
+    (aActor.value === 'all' || e.actorType === aActor.value) && (aFollow.value === 'all' || (aFollow.value === 'yes') === !!e.followUp))
 })
+const aMoreCount = computed(() => [aActor, aFollow].filter(r => r.value !== 'all').length)
+const aHas = computed(() => !!aq.value || [aWhen, aCat, aLevel, aActor, aFollow].some(r => r.value !== 'all'))
+const aClear = () => { aq.value = ''; aWhen.value = aCat.value = aLevel.value = aActor.value = aFollow.value = 'all' }
+const followUps = computed(() => auditAll.value.filter(e => e.followUp))
+const openFollowUps = () => { aClear(); aFollow.value = 'yes'; aMore.value = true; tab.value = 'audit' }
+const LEVEL_TIP = LEVELS.map(([l, h]) => `${l}: ${h}`).join('\n')
+const ACTOR_TIP = ACTORS.map(([l, h]) => `${l}: ${h}`).join('\n')
 const aPage = ref(1), A_PER = 15
-watch([aq, aArea, aWhen], () => (aPage.value = 1))
+watch([aq, aWhen, aCat, aLevel, aActor, aFollow], () => (aPage.value = 1))
 const aPages = computed(() => Math.max(1, Math.ceil(auditRows.value.length / A_PER)))
 const auditPage = computed(() => auditRows.value.slice((aPage.value - 1) * A_PER, aPage.value * A_PER))
 const latest = computed(() => auditAll.value.slice(0, 4))
@@ -376,13 +443,43 @@ const cancelInvite = m => { const r = cs.cancelInvite(w.value.id, m.id); flash('
           <div v-if="!latest.length" class="bo-hint">No activity yet.</div>
           <div class="bo-tl">
             <div v-for="(e, i) in latest" :key="i" class="bo-tl-item">
-              <i class="bo-tl-dot" :class="actTone(e)"></i>
-              <div class="bo-between" style="flex: 1; gap: 12px"><span>{{ e.action }} · {{ e.detail }}</span><span class="bo-hint nowrap">{{ fmtDate(e.at) }} · {{ e.actor }}</span></div>
+              <i class="bo-tl-dot" :class="LEVEL_TONE[e.level]"></i>
+              <div class="bo-between" style="flex: 1; gap: 12px"><span><strong>{{ e.event }}</strong> · {{ e.detail }}</span><span class="bo-hint nowrap">{{ fmtDate(e.at) }} · {{ e.actor }}</span></div>
             </div>
           </div>
         </section>
       </div>
     </div>
+
+    <!-- ================= Usage ================= -->
+    <section v-if="tab === 'usage'" id="ws-panel-usage" role="tabpanel" aria-labelledby="ws-tab-usage" class="bo-stack" style="gap: 16px">
+      <div class="bo-hint">Last 30 days · counters from the CRM, as of {{ fmtDate(TODAY) }} · important status changes are in the audit log</div>
+      <div class="ws-usage-grid">
+        <section v-for="g in usageGroups" :key="g.title" class="bo-card bo-pad bo-stack">
+          <h2 class="bo-h2 bo-thtip">{{ g.title }} <InfoTip :text="g.help" :label="`About ${g.title}`" /></h2>
+          <div class="ws-tiles">
+            <div v-for="t in g.tiles" :key="t.label" class="ws-tile">
+              <div class="bo-hint">{{ t.label }}</div>
+              <div class="ws-tile-v" :class="t.tone">{{ t.value }}</div>
+              <div class="bo-hint">{{ t.sub }}</div>
+            </div>
+          </div>
+        </section>
+      </div>
+      <section class="bo-card bo-pad bo-stack">
+        <div class="bo-between">
+          <h2 class="bo-h2 bo-thtip">Open follow-ups · {{ followUps.length }} <InfoTip text="Audit log events that Customer Success or Ops should act on, for example a failed payment, an expired invitation or a stalled onboarding." label="About follow-ups" /></h2>
+          <button class="bo-btn" :disabled="!followUps.length" @click="openFollowUps">Open in audit log</button>
+        </div>
+        <div v-if="!followUps.length" class="bo-hint">Nothing to follow up.</div>
+        <div class="bo-tl">
+          <div v-for="(e, i) in followUps.slice(0, 5)" :key="i" class="bo-tl-item">
+            <i class="bo-tl-dot" :class="LEVEL_TONE[e.level]"></i>
+            <div class="bo-between" style="flex: 1; gap: 12px"><span><strong>{{ e.followUp }}</strong> · {{ e.event }}: {{ e.status }}</span><span class="bo-hint nowrap">{{ fmtDate(e.at) }}</span></div>
+          </div>
+        </div>
+      </section>
+    </section>
 
     <!-- ================= Members ================= -->
     <section v-if="tab === 'members'" id="ws-panel-members" role="tabpanel" aria-labelledby="ws-tab-members" class="bo-card">
@@ -589,44 +686,66 @@ const cancelInvite = m => { const r = cs.cancelInvite(w.value.id, m.id); flash('
     <section v-if="tab === 'audit'" id="ws-panel-audit" role="tabpanel" aria-labelledby="ws-tab-audit" class="bo-card">
       <div class="bo-pad bo-stack" style="padding-bottom: 14px">
         <div>
-          <h2 class="bo-h2 bo-thtip">Audit log <span class="bo-hint" style="font-weight: 400">· {{ auditRows.length }} of {{ auditAll.length }}</span> <InfoTip text="Every operator action on this workspace and every change to its IDX requests. Entries cannot be edited or deleted. Members never see this." label="About the audit log" /></h2>
-          <div class="bo-hint">Newest first</div>
+          <h2 class="bo-h2 bo-thtip">Audit log <span class="bo-hint" style="font-weight: 400">· {{ auditRows.length }} of {{ auditAll.length }}</span> <InfoTip text="Lifecycle and status events for this workspace: what the customer did, what ListaCRM and providers (Stripe, email, MLS) reported, and what Backoffice operators did. High-volume usage such as every email or page view is not listed here; it is counted in Usage. Entries cannot be edited or deleted." label="About the audit log" /></h2>
+          <div class="bo-hint">Newest first · {{ followUps.length }} need follow-up</div>
         </div>
         <div class="bo-filters">
           <div class="bo-fsearch">
             <label class="bo-flabel" for="ws-aq">Search</label>
-            <input id="ws-aq" v-model="aq" class="bo-in" type="search" placeholder="Action, details or person" />
+            <input id="ws-aq" v-model="aq" class="bo-in" type="search" placeholder="Event, details, person or reference" />
           </div>
           <div>
-            <label class="bo-flabel" for="ws-aa">Area</label>
-            <select id="ws-aa" v-model="aArea" class="bo-in"><option value="all">All areas</option><option v-for="a in AREAS" :key="a" :value="a">{{ a }} ({{ auditAll.filter(e => e.area === a).length }})</option></select>
+            <label class="bo-flabel" for="ws-aw">Date range</label>
+            <select id="ws-aw" v-model="aWhen" class="bo-in"><option value="all">All time</option><option v-for="[v, l] in AWHEN" :key="v" :value="v">{{ l }}</option></select>
           </div>
           <div>
-            <label class="bo-flabel" for="ws-aw">When</label>
-            <select id="ws-aw" v-model="aWhen" class="bo-in"><option value="all">Any time</option><option v-for="[v, l] in AWHEN" :key="v" :value="v">{{ l }}</option></select>
+            <label class="bo-flabel" for="ws-ac">Category</label>
+            <select id="ws-ac" v-model="aCat" class="bo-in"><option value="all">All categories</option><option v-for="c in CATEGORIES.filter(c => auditAll.some(e => e.category === c))" :key="c" :value="c">{{ c }} ({{ auditAll.filter(e => e.category === c).length }})</option></select>
           </div>
+          <div>
+            <div class="bo-flabel bo-thtip"><label for="ws-al">Status</label><InfoTip :text="LEVEL_TIP" label="What each status means" /></div>
+            <select id="ws-al" v-model="aLevel" class="bo-in"><option value="all">All statuses</option><option v-for="[l] in LEVELS" :key="l" :value="l">{{ l }} ({{ auditAll.filter(e => e.level === l).length }})</option></select>
+          </div>
+          <template v-if="aMore">
+            <div>
+              <div class="bo-flabel bo-thtip"><label for="ws-aa">Actor</label><InfoTip :text="ACTOR_TIP" label="Who can trigger an event" /></div>
+              <select id="ws-aa" v-model="aActor" class="bo-in"><option value="all">Everyone</option><option v-for="[a] in ACTORS" :key="a" :value="a">{{ a }}</option></select>
+            </div>
+            <div>
+              <label class="bo-flabel" for="ws-af">Follow-up</label>
+              <select id="ws-af" v-model="aFollow" class="bo-in"><option value="all">All</option><option value="yes">Needs follow-up ({{ followUps.length }})</option><option value="no">No follow-up</option></select>
+            </div>
+          </template>
           <div class="bo-factions">
-            <button class="bo-btn" :disabled="!aq && aArea === 'all' && aWhen === 'all'" @click="aq = ''; aArea = aWhen = 'all'">Clear filters</button>
+            <button class="bo-btn" :aria-expanded="aMore" @click="aMore = !aMore">{{ aMore ? 'Fewer filters' : 'More filters' }}<span v-if="!aMore && aMoreCount" class="bo-count">{{ aMoreCount }}</span></button>
+            <button class="bo-btn" :disabled="!aHas" @click="aClear">Clear filters</button>
           </div>
         </div>
       </div>
       <div class="bo-tablewrap">
         <table class="bo-table roomy dense">
-          <thead><tr><th>When</th><th>Action</th><th>Area</th><th>Details</th><th>By</th></tr></thead>
+          <thead><tr><th>Date &amp; time</th><th>Event</th><th>Status</th><th>Details</th><th>Actor</th><th>Follow-up</th></tr></thead>
           <tbody>
             <tr v-for="(e, i) in auditPage" :key="i">
-              <td class="nowrap">{{ fmtDateTime(e.at) }}</td>
-              <td class="nowrap"><i class="bo-tl-dot" :class="actTone(e)" style="display: inline-block; margin-right: 8px; vertical-align: middle"></i><strong>{{ e.action }}</strong></td>
-              <td class="nowrap">{{ e.area }}</td>
-              <td style="min-width: 260px">
-                <RouterLink v-if="e.req" class="bo-link bo-mono" :to="{ name: 'compliance', query: { view: 'all', id: e.req.slice(1), panel: 'log' } }">{{ e.req }}</RouterLink>
-                {{ e.req ? e.detail.slice(e.req.length) : e.detail }}
+              <td style="min-width: 110px">{{ fmtDateTime(e.at) }}</td>
+              <td style="min-width: 160px"><div style="font-weight: 600">{{ e.event }}</div><div class="bo-sub2">{{ e.category }}</div></td>
+              <td class="nowrap"><span class="bo-pill" :class="LEVEL_TONE[e.level]" :title="e.level">{{ e.status }}</span></td>
+              <td style="min-width: 220px">
+                <div>{{ e.detail }}</div>
+                <div v-if="e.ref" class="bo-sub2">
+                  <RouterLink v-if="e.category.startsWith('IDX') || e.category.startsWith('Microsite')" class="bo-link bo-mono" :to="{ name: 'compliance', query: { view: 'all', id: e.ref.slice(1), panel: 'log' } }">{{ e.ref }}</RouterLink>
+                  <span v-else class="bo-mono">{{ e.ref }}</span>
+                </div>
               </td>
-              <td class="nowrap">{{ e.actor }}</td>
+              <td style="min-width: 110px"><div>{{ e.actor }}</div><div class="bo-sub2">{{ e.actorType }}</div></td>
+              <td style="min-width: 150px"><span v-if="e.followUp" class="bo-pill warn">Follow up</span><div v-if="e.followUp" class="bo-sub2">{{ e.followUp }}</div><span v-else class="bo-hint">—</span></td>
             </tr>
           </tbody>
         </table>
-        <div v-if="!auditRows.length" class="bo-empty"><div style="font-weight: 600; color: var(--bo-text)">{{ auditAll.length ? 'No entries match these filters.' : 'No activity yet.' }}</div></div>
+        <div v-if="!auditRows.length" class="bo-empty">
+          <div style="font-weight: 600; color: var(--bo-text)">{{ auditAll.length ? 'No entries match these filters.' : 'No activity yet.' }}</div>
+          <button v-if="aHas" class="bo-btn" style="margin-top: 12px" @click="aClear">Clear filters</button>
+        </div>
       </div>
       <div v-if="aPages > 1" class="bo-pager">
         <span class="bo-hint">{{ (aPage - 1) * A_PER + 1 }}–{{ Math.min(aPage * A_PER, auditRows.length) }} of {{ auditRows.length }}</span>
@@ -804,5 +923,12 @@ const cancelInvite = m => { const r = cs.cancelInvite(w.value.id, m.id); flash('
 <style scoped>
 .ws-funnel { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
 .ws-fstep { display: flex; flex-direction: column; gap: 6px; padding: 4px 0; }
+.ws-usage-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
+.ws-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; flex: 1; }
+.ws-tile { background: var(--bo-bg); border-radius: var(--bo-radius-md); padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ws-tile-v { font-size: 17px; font-weight: 600; color: var(--bo-text); font-variant-numeric: tabular-nums; line-height: 1.3; }
+.ws-tile-v.warn { color: var(--bo-warn); }
+.ws-tile-v.bad { color: var(--bo-bad); }
+@media (max-width: 1100px) { .ws-usage-grid { grid-template-columns: 1fr; } }
 @media (max-width: 900px) { .ws-funnel { grid-template-columns: 1fr; } }
 </style>

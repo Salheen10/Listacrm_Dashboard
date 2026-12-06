@@ -13,10 +13,11 @@ import { PLANS, planById } from '../data/catalog'
 import { addDays, daysFrom } from '../data/subscriptions'
 import { TYPES, ONBOARDING_STEPS } from '../data/customers'
 import { activity, trend, adoption, joinedWithin, DAY, TODAY } from '../data/users'
+import { usageOf, milestones, MILESTONES, FEATURES } from '../data/usage'
 
 const app = useAppStore()
 const cs = useCustomersStore()
-cs.seedAll()
+cs.seedAll() // members are seeded once here, never inside a computed
 const route = useRoute()
 const router = useRouter()
 const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0)
@@ -102,8 +103,17 @@ const cohorts = computed(() => Array.from({ length: 8 }, (_, i) => {
 const cohortTone = p => `l${p >= 60 ? 1 : p >= 50 ? 2 : p >= 40 ? 3 : 4}`
 // Module adoption and low adoption (link to Customers, the list lives there)
 const modules = computed(() => {
-  const live = wsScoped.value.filter(w => w.lastActive < 30 * DAY).length
-  return { live, list: adoption(wsScoped.value).sort((a, b) => b.count - a.count) }
+  const live = wsScoped.value.filter(w => w.lastActive < 30 * DAY)
+  // BRD Usage Tracking: counters per workspace for the last 30 days, summed here (never one audit row per action)
+  const us = live.map(w => usageOf(w, cs.membersOf(w.id)))
+  const rows = FEATURES.map(([name, get, category, help]) => {
+    const vals = us.map(get)
+    const using = vals.filter(v => v > 0).length
+    return { name, category, help, total: vals.reduce((a, b) => a + b, 0), count: using, pct: pct(using, live.length) }
+  })
+  // Websites come from the workspace record, not usage counters
+  const sites = adoption(wsScoped.value).filter(m => /microsite|idx/i.test(m.name)).map(m => ({ ...m, total: null, category: 'Microsite, Domain & SSL' }))
+  return { live: live.length, list: [...rows, ...sites].sort((a, b) => b.pct - a.pct) }
 })
 const quiet = computed(() => wsScoped.value.map(w => {
   const us = active.value.filter(u => u.ws === w.id)
@@ -113,11 +123,14 @@ const quiet = computed(() => wsScoped.value.map(w => {
 /* ---------- Acquisition funnel ---------- */
 const FUNNEL_WINDOW = 90
 const recent = computed(() => wsAll.value.filter(w => -daysFrom(w.since) <= FUNNEL_WINDOW))
-// Product activation: the four onboarding steps, for workspaces that signed up in the window
-const activation = computed(() => ONBOARDING_STEPS.map((s, i) => {
-  const c = recent.value.filter(w => w.onboarding.step >= i + 1).length
-  return { label: s, count: c, pct: pct(c, recent.value.length) }
-}))
+// Product activation: BRD milestones (Workspace Created → First Login → First Lead Created → First Deal Created)
+const activation = computed(() => {
+  const ms = recent.value.map(w => milestones(w, cs.membersOf(w.id)))
+  return MILESTONES.map(([k, label]) => {
+    const c = ms.filter(m => m[k]).length
+    return { label, count: c, pct: pct(c, recent.value.length) }
+  })
+})
 // Commercial: every workspace pays from day one (no free trial), so the funnel is signed up → still subscribed
 const commercial = computed(() => {
   const r = recent.value
@@ -254,25 +267,32 @@ const months = computed(() => Array.from({ length: 6 }, (_, i) => {
         </div>
       </div>
 
-      <div class="usr-two">
-        <div class="bo-card bo-pad bo-stack">
-          <div>
-            <h2 class="bo-h2 bo-thtip">Module adoption <InfoTip text="Share of active workspaces (someone signed in during the last 30 days) that used each module in that time. Microsite and IDX website come from the workspace record; the other modules come from the CRM’s monthly usage summary." label="About module adoption" /></h2>
-            <div class="bo-hint">Share of {{ n(modules.live) }} active workspaces that used each module in the last 30 days</div>
-          </div>
-          <div v-for="m in modules.list" :key="m.name" class="usr-mod" :title="m.help">
-            <div class="bo-between"><strong style="font-size: 13.5px">{{ m.name }}</strong><span><strong>{{ m.pct }}%</strong> <span class="bo-hint">{{ n(m.count) }} workspaces</span></span></div>
-            <div class="bo-bar"><div :style="{ width: m.pct + '%' }"></div></div>
-          </div>
+      <div class="bo-card bo-pad usr-low">
+        <div>
+          <h2 class="bo-h2 bo-thtip">Low adoption <InfoTip text="Workspaces with 3 or more users where fewer than a third were active in the last 7 days. The list lives in Customers with the other workspace health filters." label="About low adoption" /></h2>
+          <div class="bo-hint">3+ users and fewer than a third active this week</div>
         </div>
+        <div class="usr-low-v"><span class="bo-kpi-value">{{ n(quiet.length) }}</span><span class="bo-hint">workspaces · {{ money(quiet.reduce((x, q) => x + q.w.mrr, 0)) }} MRR</span></div>
+        <RouterLink class="bo-btn" :to="{ name: 'customers', query: { act: 'low' } }">Open in Customers</RouterLink>
+      </div>
 
-        <div class="bo-card bo-pad bo-stack" style="justify-content: space-between">
-          <div>
-            <h2 class="bo-h2 bo-thtip">Low adoption <InfoTip text="Workspaces with 3 or more users where fewer than a third were active in the last 7 days. The list lives in Customers with the other workspace health filters." label="About low adoption" /></h2>
-            <div class="bo-hint">3+ users and fewer than a third active this week</div>
-          </div>
-          <div><div class="bo-kpi-value">{{ n(quiet.length) }}</div><div class="bo-hint">workspaces · {{ money(quiet.reduce((x, q) => x + q.w.mrr, 0)) }} MRR</div></div>
-          <div><RouterLink class="bo-btn" :to="{ name: 'customers', query: { act: 'low' } }">Open in Customers</RouterLink></div>
+      <div class="bo-card bo-pad bo-stack">
+        <div>
+          <h2 class="bo-h2 bo-thtip">Feature usage · 30 days <InfoTip text="From the BRD Usage Tracking sheet: each workspace counts how often a feature was used in the last 30 days, and the totals are added up here. High-volume usage is counted, not written to the audit log. Microsite and IDX website come from the workspace record." label="About feature usage" /></h2>
+          <div class="bo-hint">{{ n(modules.live) }} active workspaces · share that used each feature, and the total count</div>
+        </div>
+        <div class="bo-tablewrap">
+          <table class="bo-table dense">
+            <thead><tr><th>Feature</th><th class="num" style="width: 110px">Total</th><th class="num" style="width: 110px">Workspaces</th><th style="width: 36%">Share of active workspaces</th></tr></thead>
+            <tbody>
+              <tr v-for="m in modules.list" :key="m.name" :title="m.help">
+                <td><div style="font-weight: 600">{{ m.name }}</div><div class="bo-sub2">{{ m.category }}</div></td>
+                <td class="num">{{ m.total == null ? '—' : n(m.total) }}</td>
+                <td class="num">{{ n(m.count) }}</td>
+                <td><div class="usr-share"><strong>{{ m.pct }}%</strong><div class="bo-bar"><div :style="{ width: m.pct + '%' }"></div></div></div></td>
+              </tr>
+            </tbody>
+          </table>
         </div>
       </div>
     </section>
@@ -282,7 +302,7 @@ const months = computed(() => Array.from({ length: 6 }, (_, i) => {
       <div class="usr-two">
         <div class="bo-card bo-pad bo-stack">
           <div>
-            <h2 class="bo-h2 bo-thtip">Product activation <InfoTip :text="`Workspaces that signed up in the last ${FUNNEL_WINDOW} days and reached each onboarding step: ${ONBOARDING_STEPS.join(' → ')}.`" label="About product activation" /></h2>
+            <h2 class="bo-h2 bo-thtip">Product activation <InfoTip :text="`Workspaces that signed up in the last ${FUNNEL_WINDOW} days and reached each first-value milestone from the audit log: ${MILESTONES.map(m => m[1]).join(' → ')}.`" label="About product activation" /></h2>
             <div class="bo-hint">{{ n(recent.length) }} workspaces signed up in the last {{ FUNNEL_WINDOW }} days</div>
           </div>
           <div v-for="(s, i) in activation" :key="s.label" class="usr-mod">
@@ -327,6 +347,11 @@ const months = computed(() => Array.from({ length: 6 }, (_, i) => {
 </template>
 
 <style scoped>
+.usr-low { display: flex; align-items: center; gap: 24px; }
+.usr-low > div:first-child { flex: 1; }
+.usr-low-v { display: flex; align-items: baseline; gap: 8px; }
+.usr-share { display: flex; flex-direction: column; gap: 6px; }
+.usr-share strong { text-align: right; font-variant-numeric: tabular-nums; }
 .usr-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: stretch; }
 .usr-eng { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 16px; align-items: stretch; }
 @media (max-width: 1100px) { .usr-eng, .usr-two { grid-template-columns: 1fr; } }
