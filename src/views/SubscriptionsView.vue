@@ -23,7 +23,7 @@ const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`
 const cycle = ref('all')
 const scoped = computed(() => SUBSCRIPTIONS.filter(s =>
   (store.filters.plan === 'all' || s.plan === store.filters.plan) && (cycle.value === 'all' || s.interval === cycle.value)))
-const resetPage = () => { store.filters.plan = 'all'; cycle.value = 'all'; clearFilters(); clearEventFilters() }
+const resetPage = () => { store.filters.plan = 'all'; cycle.value = 'all'; clearFilters(); clearEventFilters(); clearComing() }
 const paid = computed(() => scoped.value.filter(s => PAID.includes(s.status)))
 // New = started paying in the last 30 days (ListaCRM has no free trial)
 const fresh = computed(() => paid.value.filter(s => daysFrom(s.since) >= -30))
@@ -49,8 +49,9 @@ const kpis = computed(() => {
 })
 
 /* ---------- Tabs ---------- */
-const TABS = [['plans', 'Plans & add-ons'], ['list', 'Subscriptions'], ['activity', 'Activity']]
-const tab = ref(TABS.some(t => t[0] === route.query.tab) ? route.query.tab : 'plans')
+const TABS = [['plans', 'Plans & add-ons'], ['list', 'Subscriptions'], ['coming', 'Coming up'], ['log', 'Event log']]
+const tabFromUrl = route.query.tab === 'activity' ? 'coming' : route.query.tab // old links
+const tab = ref(TABS.some(t => t[0] === tabFromUrl) ? tabFromUrl : 'plans')
 watch(tab, t => router.replace({ query: { ...route.query, tab: t } }))
 const onTabKey = (e, i) => {
   const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
@@ -139,7 +140,6 @@ const scopedIds = computed(() => new Set(scoped.value.map(s => s.id)))
 const events = computed(() => SUB_EVENTS.filter(e => scopedIds.value.has(e.ws)))
 const evType = ref('all')
 const evResult = ref('all')
-const evFollow = ref('all')
 const evMore = ref(false)
 const evActor = ref('all')
 const evQ = ref('')
@@ -150,43 +150,57 @@ const evFiltered = computed(() => {
     (!t || e.workspace.toLowerCase().includes(t) || e.details.toLowerCase().includes(t)) &&
     (evType.value === 'all' || e.type === evType.value) &&
     (evResult.value === 'all' || e.result === evResult.value) &&
-    (evFollow.value === 'all' || (evFollow.value === 'yes') === e.follow) &&
     (evActor.value === 'all' || (evActor.value === 'system' ? ['System', 'Stripe'].includes(e.actor) : !['System', 'Stripe'].includes(e.actor))))
 })
-const followCount = computed(() => events.value.filter(e => e.follow).length)
-const evHasFilters = computed(() => !!evQ.value || [evType.value, evResult.value, evFollow.value, evActor.value].some(v => v !== 'all'))
-const clearEventFilters = () => { evQ.value = ''; evType.value = evResult.value = evFollow.value = evActor.value = 'all' }
+const evHasFilters = computed(() => !!evQ.value || [evType.value, evResult.value, evActor.value].some(v => v !== 'all'))
+const clearEventFilters = () => { evQ.value = ''; evType.value = evResult.value = evActor.value = 'all' }
 const evPage = ref(1)
 const evPages = computed(() => Math.max(1, Math.ceil(evFiltered.value.length / 10)))
 const evPaged = computed(() => evFiltered.value.slice((evPage.value - 1) * 10, evPage.value * 10))
 watch(evFiltered, () => { evPage.value = 1 })
-const FOLLOW_TIP = 'Follow up marks events that need a check before money or access is lost: failed payments, grace periods, scheduled cancellations, downgrades and seat cuts, and unassigned add-ons. Contact the workspace outside the Backoffice.'
-
-const upcoming = computed(() => {
-  const within = (s, iso) => { const d = daysFrom(iso); return d >= 0 && d <= 30 }
-  const ren = paid.value.filter(s => s.status !== 'Cancelling' && !s.scheduled && within(s, s.renews))
-  // First renewal of a workspace that started recently: the first charge after the first payment
-  const first = ren.filter(s => s.interval === 'Monthly' && daysFrom(s.since) >= -45)
-  const down = paid.value.filter(s => s.scheduled?.kind === 'downgrade' && within(s, s.scheduled.at))
-  const seats = paid.value.filter(s => s.scheduled?.kind === 'seats' && within(s, s.scheduled.at))
-  const canc = paid.value.filter(s => s.status === 'Cancelling' && within(s, s.endsAt))
-  const items = [
-    ...canc.map(s => ({ s, at: s.endsAt, sev: 'bad', title: `${s.name} · cancellation`, detail: `${s.plan} ends · −${money(s.mrr)} MRR · ${s.reason}` })),
-    ...down.map(s => ({ s, at: s.scheduled.at, sev: 'warn', title: `${s.name} · downgrade`, detail: `${s.plan} → ${s.scheduled.to} · −${money(-s.scheduled.delta)} MRR` })),
-    ...seats.map(s => ({ s, at: s.scheduled.at, sev: 'warn', title: `${s.name} · seat reduction`, detail: `${s.scheduled.from} → ${s.scheduled.to} seats · −${money(-s.scheduled.delta)} MRR` }))
-  ].sort((a, b) => (a.at < b.at ? -1 : 1))
-  return {
-    readouts: [
-      ['Renewals', ren.length, money(ren.reduce((x, s) => x + s.mrr, 0)) + ' MRR'],
-      ['First renewals', first.length, money(first.reduce((x, s) => x + s.mrr, 0)) + ' MRR'],
-      ['Downgrades', down.length, '−' + money(down.reduce((x, s) => x - s.scheduled.delta, 0))],
-      ['Seat reductions', seats.length, '−' + money(seats.reduce((x, s) => x - s.scheduled.delta, 0))],
-      ['Cancellations', canc.length, '−' + money(canc.reduce((x, s) => x + s.mrr, 0))]
-    ],
-    items
-  }
+// Coming up: everything still ahead that can cost MRR or access, one row per workspace, by due date.
+// Past events live only in the event log below, so nothing is listed twice.
+const COMING_KINDS = [['all', 'All'], ['payment', 'Payment issues'], ['cancel', 'Cancellations'], ['down', 'Downgrades'], ['seats', 'Seat cuts']]
+const COMING_TIP = 'Every paid subscription with something still to happen: failed payments waiting for a retry, grace periods that end in a suspension, and scheduled cancellations, downgrades and seat cuts. The counts match the Revenue at risk and Scheduled to end KPIs. Contact the workspace outside the Backoffice.'
+const IMPACT_TIP = 'MRR lost if nothing changes: the full MRR for failed payments, grace periods and cancellations; the MRR difference for downgrades and seat cuts.'
+const coming = computed(() => paid.value.flatMap(s => {
+  if (s.status === 'Past due') return [{ s, kind: 'payment', at: s.nextRetry, tone: 'bad', label: 'Payment failed', detail: `Retry ${s.attempt + 1} of 4`, impact: s.mrr, due: 'Next retry' }]
+  if (s.status === 'Grace period') return [{ s, kind: 'payment', at: s.endsAt, tone: 'bad', label: 'Grace period', detail: 'All retries failed · suspended on the due date', impact: s.mrr, due: 'Suspended' }]
+  if (s.status === 'Cancelling') return [{ s, kind: 'cancel', at: s.endsAt, tone: 'purple', label: 'Cancellation', detail: `${s.plan} ends · Reason: ${s.reason}`, impact: s.mrr, due: 'Ends' }]
+  if (s.scheduled?.kind === 'downgrade') return [{ s, kind: 'down', at: s.scheduled.at, tone: 'warn', label: 'Downgrade', detail: `${s.plan} → ${s.scheduled.to}`, impact: -s.scheduled.delta, due: 'Changes' }]
+  if (s.scheduled?.kind === 'seats') return [{ s, kind: 'seats', at: s.scheduled.at, tone: 'warn', label: 'Seat cut', detail: `${s.scheduled.from} → ${s.scheduled.to} seats`, impact: -s.scheduled.delta, due: 'Changes' }]
+  return []
+}))
+const comingKind = ref('all')
+const comingCount = k => (k === 'all' ? coming.value.length : coming.value.filter(i => i.kind === k).length)
+const cuQ = ref('')
+const cuDue = ref('all')
+const cuImpact = ref('all')
+const cuMore = ref(false)
+const cuSort = ref('due')
+const DUE_WINDOWS = [['d7', 'Next 7 days'], ['d30', 'Next 30 days'], ['later', 'Later than 30 days']]
+const inDue = (i, w) => { const d = daysFrom(i.at); return w === 'all' || (w === 'd7' ? d <= 7 : w === 'd30' ? d <= 30 : d > 30) }
+const IMPACTS = [['lt100', 'Under $100'], ['100to499', '$100 – $499'], ['gte500', '$500 and more']]
+const inImpact = (i, v) => v === 'all' || (v === 'lt100' ? i.impact < 100 : v === '100to499' ? i.impact >= 100 && i.impact < 500 : i.impact >= 500)
+const dueCount = w => coming.value.filter(i => (comingKind.value === 'all' || i.kind === comingKind.value) && inDue(i, w)).length
+const COMING_SORTS = [['due', 'Due date · soonest'], ['impact', 'MRR impact · highest'], ['name', 'Workspace · A–Z']]
+const comingShown = computed(() => {
+  const t = cuQ.value.trim().toLowerCase()
+  const list = coming.value.filter(i =>
+    (comingKind.value === 'all' || i.kind === comingKind.value) &&
+    (!t || [i.s.name, i.s.id, i.s.owner, i.s.email].some(v => v.toLowerCase().includes(t))) &&
+    inDue(i, cuDue.value) && inImpact(i, cuImpact.value))
+  const by = { due: (a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : b.impact - a.impact), impact: (a, b) => b.impact - a.impact, name: (a, b) => a.s.name.localeCompare(b.s.name) }[cuSort.value]
+  return list.sort(by)
 })
-const showAllUpcoming = ref(false)
+const cuHasFilters = computed(() => !!cuQ.value || comingKind.value !== 'all' || cuDue.value !== 'all' || cuImpact.value !== 'all')
+const clearComing = () => { cuQ.value = ''; comingKind.value = cuDue.value = cuImpact.value = 'all' }
+const ariaSortCu = k => (cuSort.value === k ? (k === 'impact' ? 'descending' : 'ascending') : 'none')
+const cuPage = ref(1)
+const cuPages = computed(() => Math.max(1, Math.ceil(comingShown.value.length / 10)))
+const cuPaged = computed(() => comingShown.value.slice((cuPage.value - 1) * 10, cuPage.value * 10))
+watch(comingShown, () => { cuPage.value = 1 })
+const dueIn = iso => { const d = daysFrom(iso); return d === 0 ? 'today' : d > 0 ? `in ${plural(d, 'day')}` : `${plural(-d, 'day')} ago` }
 
 /* ---------- Drawer ---------- */
 const active = ref(null)
@@ -256,7 +270,7 @@ const listPrice = s => { const p = planById(s.plan); return s.interval === 'Annu
         :aria-selected="tab === id" :aria-controls="`sub-panel-${id}`" :tabindex="tab === id ? 0 : -1"
         @click="tab = id" @keydown="onTabKey($event, i)"
       >
-        {{ label }}<span v-if="id === 'list'" class="n">{{ scoped.length }}</span><span v-if="id === 'activity'" class="n">{{ followCount }}</span>
+        {{ label }}<span v-if="id === 'list'" class="n">{{ scoped.length }}</span><span v-if="id === 'coming'" class="n">{{ coming.length }}</span>
       </button>
     </div>
 
@@ -474,37 +488,101 @@ const listPrice = s => { const p = planById(s.plan); return s.interval === 'Annu
       </div>
     </section>
 
-    <!-- ================= Activity ================= -->
-    <div v-if="tab === 'activity'" id="sub-panel-activity" role="tabpanel" aria-labelledby="sub-tab-activity" class="bo-stack" style="gap: 16px">
-      <section class="bo-card bo-pad bo-stack">
-        <div class="bo-between">
-          <div>
-            <h2 class="bo-h2 bo-thtip">Coming up · next 30 days <InfoTip text="Scheduled lifecycle changes in the next 30 days. The list shows what needs a follow-up: cancellations, downgrades and seat cuts. First renewals are counted because a new workspace is most likely to leave at its first renewal." label="About coming up" /></h2>
-            <div class="bo-hint">Renewals and scheduled changes that affect MRR</div>
-          </div>
-          <button v-if="upcoming.items.length > 6" class="bo-btn sm" @click="showAllUpcoming = !showAllUpcoming">{{ showAllUpcoming ? 'Show fewer' : `View all ${upcoming.items.length}` }}</button>
-        </div>
-        <div class="bo-readout">
-          <div v-for="[l, n, sub] in upcoming.readouts" :key="l"><span class="bo-hint">{{ l }}</span><strong>{{ n }}</strong><span class="bo-hint">{{ sub }}</span></div>
-        </div>
+    <!-- ================= Coming up ================= -->
+    <section v-if="tab === 'coming'" id="sub-panel-coming" role="tabpanel" aria-labelledby="sub-tab-coming" class="bo-card">
+      <div class="bo-pad bo-stack" style="padding-bottom: 14px">
         <div>
-          <div v-for="it in (showAllUpcoming ? upcoming.items : upcoming.items.slice(0, 6))" :key="it.title + it.at" class="bo-item click" role="button" tabindex="0" @click="openSub(it.s)" @keydown.enter="openSub(it.s)">
-            <span class="bo-tl-dot" :class="it.sev" style="flex: none"></span>
-            <div style="flex: 1; min-width: 0">
-              <div style="font-weight: 600">{{ it.title }}</div>
-              <div class="bo-hint">{{ it.detail }}</div>
-            </div>
-            <div class="bo-hint nowrap" style="flex: none">{{ fmtDate(it.at) }} · in {{ plural(daysFrom(it.at), 'day') }}</div>
-          </div>
-          <div v-if="!upcoming.items.length" class="bo-empty">Nothing scheduled in the next 30 days.</div>
+          <h2 class="bo-h2 bo-thtip">Coming up <span class="bo-hint" style="font-weight: 400">· {{ comingShown.length }} of {{ coming.length }}</span> <InfoTip :text="COMING_TIP" label="About coming up" /></h2>
+          <div class="bo-hint">Payment issues and scheduled changes that will cost MRR or access</div>
         </div>
-      </section>
+        <div class="bo-segs pill" role="group" aria-label="Show">
+          <button v-for="[id, label] in COMING_KINDS" :key="id" class="bo-seg" :class="{ on: comingKind === id }" :aria-pressed="comingKind === id" :disabled="!comingCount(id)" @click="comingKind = id">{{ label }} · {{ comingCount(id) }}</button>
+        </div>
+        <div class="bo-filters">
+          <div class="bo-fsearch">
+            <label class="bo-flabel" for="cu-q">Search</label>
+            <input id="cu-q" v-model="cuQ" class="bo-in" type="search" placeholder="Workspace, owner or email" />
+          </div>
+          <div>
+            <label class="bo-flabel" for="cu-due">Due</label>
+            <select id="cu-due" v-model="cuDue" class="bo-in">
+              <option value="all">Any date</option>
+              <option v-for="[id, l] in DUE_WINDOWS" :key="id" :value="id" :disabled="!dueCount(id)">{{ l }} ({{ dueCount(id) }})</option>
+            </select>
+          </div>
+          <div>
+            <label class="bo-flabel" for="cu-sort">Sort by</label>
+            <select id="cu-sort" v-model="cuSort" class="bo-in">
+              <option v-for="[id, l] in COMING_SORTS" :key="id" :value="id">{{ l }}</option>
+            </select>
+          </div>
+          <template v-if="cuMore">
+            <div>
+              <div class="bo-flabel bo-thtip"><label for="cu-impact">MRR impact</label><InfoTip :text="IMPACT_TIP" label="About MRR impact" /></div>
+              <select id="cu-impact" v-model="cuImpact" class="bo-in">
+                <option value="all">Any amount</option>
+                <option v-for="[id, l] in IMPACTS" :key="id" :value="id">{{ l }}</option>
+              </select>
+            </div>
+          </template>
+          <div class="bo-factions">
+            <button class="bo-btn" :aria-expanded="cuMore" @click="cuMore = !cuMore">{{ cuMore ? 'Fewer filters' : 'More filters' }}<span v-if="!cuMore && cuImpact !== 'all'" class="bo-count">1</span></button>
+            <button class="bo-btn" :disabled="!cuHasFilters" @click="clearComing">Clear filters</button>
+          </div>
+        </div>
+      </div>
+      <div class="bo-tablewrap">
+        <table class="bo-table roomy dense">
+          <thead>
+            <tr>
+              <th :aria-sort="ariaSortCu('name')"><button class="bo-sortbtn" @click="cuSort = 'name'">Workspace<span aria-hidden="true">{{ cuSort === 'name' ? ' ↑' : '' }}</span></button></th>
+              <th>Issue</th>
+              <th>Details</th>
+              <th class="bo-num" :aria-sort="ariaSortCu('impact')"><span class="bo-thtip"><button class="bo-sortbtn" @click="cuSort = 'impact'">MRR impact<span aria-hidden="true">{{ cuSort === 'impact' ? ' ↓' : '' }}</span></button> <InfoTip :text="IMPACT_TIP" label="About MRR impact" /></span></th>
+              <th :aria-sort="ariaSortCu('due')"><button class="bo-sortbtn" @click="cuSort = 'due'">Due<span aria-hidden="true">{{ cuSort === 'due' ? ' ↑' : '' }}</span></button></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="it in cuPaged" :key="it.s.id" class="click" tabindex="0" :aria-label="`Open ${it.s.name}`" @click="openSub(it.s)" @keydown.enter="openSub(it.s)">
+              <td style="min-width: 200px">
+                <div style="font-weight: 600">{{ it.s.name }}</div>
+                <div class="bo-sub2"><i class="bo-dot" :style="{ background: planColor(it.s.plan) }"></i>{{ it.s.plan }} · {{ it.s.owner }}</div>
+              </td>
+              <td class="nowrap"><span class="bo-pill" :class="it.tone">{{ it.label }}</span></td>
+              <td style="min-width: 220px">{{ it.detail }}</td>
+              <td class="bo-num nowrap" style="font-weight: 700">−{{ money(it.impact) }}</td>
+              <td class="nowrap">
+                <div>{{ it.due }} {{ fmtDate(it.at) }}</div>
+                <div class="bo-sub2" :class="{ 'bo-due-late': daysFrom(it.at) <= 3 }">{{ dueIn(it.at) }}</div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <div v-if="!cuPaged.length" class="bo-empty">
+          <template v-if="cuHasFilters">
+            <div style="font-weight: 600; color: var(--bo-text)">Nothing matches these filters.</div>
+            <button class="bo-btn" style="margin-top: 10px" @click="clearComing">Clear filters</button>
+          </template>
+          <div v-else style="font-weight: 600; color: var(--bo-text)">Nothing coming up. Every paid subscription is in good standing.</div>
+        </div>
+      </div>
+      <div v-if="comingShown.length" class="bo-pager">
+        <span class="bo-hint">{{ (cuPage - 1) * 10 + 1 }}–{{ Math.min(cuPage * 10, comingShown.length) }} of {{ comingShown.length }}</span>
+        <nav class="pages" aria-label="Coming up pages">
+          <button class="pg" :disabled="cuPage === 1" aria-label="Previous page" @click="cuPage--">‹</button>
+          <span class="bo-hint">Page {{ cuPage }} of {{ cuPages }}</span>
+          <button class="pg" :disabled="cuPage === cuPages" aria-label="Next page" @click="cuPage++">›</button>
+        </nav>
+      </div>
+    </section>
 
+    <!-- ================= Event log ================= -->
+    <div v-if="tab === 'log'" id="sub-panel-log" role="tabpanel" aria-labelledby="sub-tab-log">
       <section class="bo-card">
         <div class="bo-pad bo-stack" style="padding-bottom: 14px">
           <div>
-            <h2 class="bo-h2 bo-thtip">Subscription events <span class="bo-hint" style="font-weight: 400">· {{ evFiltered.length }} of {{ events.length }}</span> <InfoTip text="Audit log category “Subscription, Billing & Add-ons”: plan changes, renewals, invoice status, grace periods, cancellations, seat purchases and reductions, add-on purchases, status changes and assignments." label="About subscription events" /></h2>
-            <div class="bo-hint">{{ followCount }} need a follow-up</div>
+            <h2 class="bo-h2 bo-thtip">Event log <span class="bo-hint" style="font-weight: 400">· {{ evFiltered.length }} of {{ events.length }}</span> <InfoTip text="Audit log category “Subscription, Billing & Add-ons”: what already happened. Plan changes, renewals, invoice results, grace periods, cancellations, seat purchases and reductions, add-on purchases and assignments. What still needs a follow-up is under Coming up." label="About the event log" /></h2>
+            <div class="bo-hint">What already happened, newest first</div>
           </div>
           <div class="bo-filters">
             <div class="bo-fsearch">
@@ -519,16 +597,10 @@ const listPrice = s => { const p = planById(s.plan); return s.interval === 'Annu
               </select>
             </div>
             <div>
-              <label class="bo-flabel" for="ev-result">Status</label>
+              <label class="bo-flabel" for="ev-result">Result</label>
               <select id="ev-result" v-model="evResult" class="bo-in">
-                <option value="all">All statuses</option>
+                <option value="all">All results</option>
                 <option v-for="r in RESULTS" :key="r" :value="r">{{ r }}</option>
-              </select>
-            </div>
-            <div>
-              <div class="bo-flabel bo-thtip"><label for="ev-follow">Follow-up</label><InfoTip :text="FOLLOW_TIP" label="About follow-up" /></div>
-              <select id="ev-follow" v-model="evFollow" class="bo-in">
-                <option value="all">All events</option><option value="yes">Needs follow-up ({{ followCount }})</option><option value="no">No follow-up</option>
               </select>
             </div>
             <template v-if="evMore">
@@ -547,7 +619,7 @@ const listPrice = s => { const p = planById(s.plan); return s.interval === 'Annu
         </div>
         <div class="bo-tablewrap">
           <table class="bo-table roomy dense">
-            <thead><tr><th>Date &amp; time</th><th>Workspace</th><th>Event</th><th>Status</th><th>Details</th><th>Actor</th><th><span class="bo-thtip">Follow-up <InfoTip :text="FOLLOW_TIP" label="About follow-up" align="right" /></span></th></tr></thead>
+            <thead><tr><th>Date &amp; time</th><th>Workspace</th><th>Event</th><th>Result</th><th>Details</th><th>Actor</th></tr></thead>
             <tbody>
               <tr v-for="e in evPaged" :key="e.id" class="click" tabindex="0" @click="openWs(e.ws)" @keydown.enter="openWs(e.ws)">
                 <td class="nowrap">{{ fmtDateTime(e.at) }}</td>
@@ -556,7 +628,6 @@ const listPrice = s => { const p = planById(s.plan); return s.interval === 'Annu
                 <td class="nowrap"><span class="bo-pill" :class="e.tone">{{ e.result }}</span></td>
                 <td style="min-width: 220px">{{ e.details }}</td>
                 <td class="nowrap"><div>{{ e.actor }}</div><div class="bo-sub2">{{ e.role }}</div></td>
-                <td><span v-if="e.follow" class="bo-tag sm warn">Follow up</span><span v-else class="bo-hint">—</span></td>
               </tr>
             </tbody>
           </table>
