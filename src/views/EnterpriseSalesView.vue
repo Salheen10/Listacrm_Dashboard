@@ -404,7 +404,7 @@ const openFile = f => {
                   <th>Owner</th>
                   <th>Next activity</th>
                   <th>Priority</th>
-                  <th class="bo-num">Actions</th>
+                  <th class="bo-act">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -432,7 +432,7 @@ const openFile = f => {
                     </div>
                   </td>
                   <td @click.stop><PriorityTag :value="l.priority" @set="v => store.setPriority(l.id, v)" /></td>
-                  <td class="bo-num nowrap" @click.stop>
+                  <td class="bo-act" @click.stop>
                     <button class="bo-iconbtn bo-kebab" :aria-label="`Actions for ${l.brokerage}`" aria-haspopup="menu" :aria-expanded="actMenu && actMenu.id === l.id" @click="openActMenu(l.id, $event)">
                       <svg class="bo-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="12" cy="19" r="1.6" /></svg>
                     </button>

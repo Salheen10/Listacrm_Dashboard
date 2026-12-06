@@ -52,7 +52,7 @@ const filteredInvoices = computed(() => {
         <div class="panel-header">
           <div>
             <div class="panel-title">Invoices Control Room</div>
-            <div class="panel-subtitle">Paid, open, failed, overdue, disputed, refunded, and dunning-state invoices.</div>
+            <div class="panel-subtitle">Paid, open, failed, overdue, disputed and dunning-state invoices.</div>
           </div>
         </div>
         <div style="padding: 12px 20px 0;">

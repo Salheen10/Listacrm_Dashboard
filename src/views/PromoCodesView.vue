@@ -101,7 +101,7 @@ const clearFilters = () => { query.value = ''; status.value = 'all'; target.valu
           <thead>
             <tr>
               <th>Promo code</th><th><span class="bo-thtip">Target <InfoTip text="What the discount applies to: Plan (base plan line), Add-on (selected add-ons) or Renewal (renewal invoices of eligible plans)." label="About target" /></span></th><th>Discount</th><th>Validity</th><th><span class="bo-thtip">Status <InfoTip text="Draft, Sync failed, Syncing, Inactive, Scheduled, Expired or Active — checked in that order. Only Active codes can be redeemed." label="About status" /></span></th><th><span class="bo-thtip">Stripe <InfoTip text="Whether the coupon and promotion code exist in Stripe: Synced, Pending, Failed (retry) or Disabled." label="About Stripe sync" /></span></th>
-              <th class="bo-num"><span class="bo-thtip">Uses <InfoTip text="Successful redemptions: finalized, paid invoices. One per workspace." label="About uses" align="right" /></span></th><th class="bo-num"><span class="bo-thtip">Total discount <InfoTip text="Discount given on counted redemptions, in USD." label="About total discount" align="right" /></span></th><th></th>
+              <th class="bo-num"><span class="bo-thtip">Uses <InfoTip text="Successful redemptions: finalized, paid invoices. One per workspace." label="About uses" align="right" /></span></th><th class="bo-num"><span class="bo-thtip">Total discount <InfoTip text="Discount given on counted redemptions, in USD." label="About total discount" align="right" /></span></th><th class="bo-act">Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -117,8 +117,8 @@ const clearFilters = () => { query.value = ''; status.value = 'all'; target.valu
               <td><span class="bo-pill" :class="r.syncTone">{{ r.p.sync }}</span></td>
               <td class="bo-num">{{ r.uses }}</td>
               <td class="bo-num">{{ usd(r.discount) }}</td>
-              <td class="bo-num" @click.stop>
-                <div class="bo-rowflex" style="justify-content: flex-end; flex-wrap: nowrap">
+              <td class="bo-act" @click.stop>
+                <div class="bo-rowflex" style="gap: 8px; justify-content: flex-end; flex-wrap: nowrap">
                   <button v-if="r.status === 'Sync failed'" class="bo-btn sm" @click="store.retrySync(r.p.id)">Retry sync</button>
                   <button v-else-if="r.canReactivate" class="bo-btn sm" @click="store.reactivate(r.p.id)">Reactivate</button>
                   <button class="bo-btn sm" @click="open(r.p)">{{ r.p.draft ? 'Continue' : 'View' }}</button>
@@ -129,7 +129,8 @@ const clearFilters = () => { query.value = ''; status.value = 'all'; target.valu
         </table>
       </div>
       <div v-if="!rows.length" class="bo-empty">
-        No promo codes match these filters. <button class="bo-link" @click="clearFilters">Clear filters</button>
+        <div style="font-weight: 600; color: var(--bo-text)">No promo codes match these filters.</div>
+        <button class="bo-btn" style="margin-top: 12px" @click="clearFilters">Clear filters</button>
       </div>
     </section>
   </div>

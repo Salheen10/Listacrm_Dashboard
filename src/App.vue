@@ -38,11 +38,11 @@ const sections = computed(() => [
     items: [
       { name: 'overview', label: 'Overview', icon: 'overview' },
       { name: 'billing', label: 'Financials', icon: 'financials' },
-      { name: 'plans', label: 'Subscriptions', icon: 'subscriptions' },
-      { name: 'workspaces', label: 'Customers', icon: 'customers' },
+      { name: 'subscriptions', label: 'Subscriptions', icon: 'subscriptions' },
+      { name: 'customers', match: 'customers', label: 'Customers', icon: 'customers' },
       { name: 'usage', label: 'Users & Engagement', icon: 'users' },
       { name: 'enterprise', label: 'Enterprise', icon: 'enterprise' },
-      { label: 'Communications', icon: 'communications' },
+      { name: 'communications', label: 'Communications', icon: 'communications' },
       { name: 'compliance', label: 'IDX Requests', icon: 'idx', advanced: true }
     ]
   },
@@ -51,8 +51,7 @@ const sections = computed(() => [
     items: [
       { label: 'Invoices', icon: 'invoices' },
       { label: 'Payments', icon: 'payments' },
-      { name: 'promo-codes', label: 'Promo Codes', icon: 'promo', match: 'promo' },
-      { label: 'Credit Notes', icon: 'credit' }
+      { name: 'promo-codes', label: 'Promo Codes', icon: 'promo', match: 'promo' }
     ]
   },
   {
@@ -169,7 +168,7 @@ const toggleMvp = () => {
                 Plan
                 <select v-model="store.filters.plan">
                   <option value="all">All Plans</option>
-                  <option value="Solo">Solo</option>
+                  <option value="Starter">Starter</option>
                   <option value="Growth">Growth</option>
                   <option value="Brokerage">Brokerage</option>
                   <option value="Enterprise">Enterprise</option>

@@ -22,7 +22,7 @@ export const TENANT_TYPES = [
 // t: active paid tenants, wa: tenants with at least one add-on, ts: tenant-type shares,
 // ad: [tenants, units] per add-on, then monthly flow and alert counts.
 const SNAPSHOT = {
-  Solo: { t: 96, wa: 22, lost: 4, conv: 21, ended: 52, newWs: 14, lostWs: 5, totalWs: 148, inv: 98, pd: 9, tr: 3, mls: 4, ms: 2, big: 0, rt: 3, ts: { agent: 1, team: 0, brokerage: 0 }, ad: { 'IDX Core': [6, 6], 'IDX Pro': [0, 0], 'Extra Seat': [0, 0], 'Extra Microsite': [18, 18] } },
+  Starter: { t: 96, wa: 22, lost: 4, conv: 21, ended: 52, newWs: 14, lostWs: 5, totalWs: 148, inv: 98, pd: 9, tr: 3, mls: 4, ms: 2, big: 0, rt: 3, ts: { agent: 1, team: 0, brokerage: 0 }, ad: { 'IDX Core': [6, 6], 'IDX Pro': [0, 0], 'Extra Seat': [0, 0], 'Extra Microsite': [18, 18] } },
   Growth: { t: 168, wa: 104, lost: 4, conv: 19, ended: 36, newWs: 11, lostWs: 4, totalWs: 201, inv: 176, pd: 7, tr: 2, mls: 5, ms: 4, big: 0, rt: 2, ts: { agent: 0.12, team: 0.74, brokerage: 0.14 }, ad: { 'IDX Core': [41, 41], 'IDX Pro': [22, 22], 'Extra Seat': [52, 148], 'Extra Microsite': [37, 74] } },
   Brokerage: { t: 58, wa: 44, lost: 1, conv: 6, ended: 10, newWs: 3, lostWs: 1, totalWs: 66, inv: 63, pd: 3, tr: 0, mls: 3, ms: 2, big: 2, rt: 1, ts: { agent: 0, team: 0.1, brokerage: 0.9 }, ad: { 'IDX Core': [12, 12], 'IDX Pro': [27, 27], 'Extra Seat': [31, 264], 'Extra Microsite': [22, 131] } },
   Enterprise: { t: 13, wa: 12, lost: 0, conv: 0, ended: 0, newWs: 0, lostWs: 0, totalWs: 14, inv: 14, pd: 0, tr: 0, mls: 0, ms: 0, big: 1, rt: 0, ts: { agent: 0, team: 0, brokerage: 1 }, ad: { 'IDX Core': [1, 1], 'IDX Pro': [11, 11], 'Extra Seat': [9, 410], 'Extra Microsite': [8, 240] } }
@@ -81,7 +81,7 @@ export function buildOverview({ plan, type, period }, promoSyncFailures = []) {
     })
     return {
       plan: p, t, wa, wo: t - wa, addMrr, mrr: t * p.price + addMrr, withMrr: wa * p.price + addMrr, woMrr: (t - wa) * p.price, ad,
-      pd: n(d.pd), pdMrr: n(d.pd) * p.price, big: n(d.big), mls: n(d.mls), ms: n(d.ms), rt: n(d.rt), trials: n(d.tr),
+      pd: n(d.pd), pdMrr: n(d.pd) * p.price, big: n(d.big), mls: n(d.mls), ms: n(d.ms), rt: n(d.rt),
       lost: n(d.lost), conv: n(d.conv), ended: n(d.ended), newWs: n(d.newWs), lostWs: n(d.lostWs), totalWs: n(d.totalWs), inv: n(d.inv)
     }
   })
@@ -108,20 +108,23 @@ export function buildOverview({ plan, type, period }, promoSyncFailures = []) {
   const lost = sum(r => r.lost), mChurn = prevT ? lost / prevT : 0
   const churn = mChurn * f * 100, prevChurn = churn * 1.1
   const ltv = mChurn ? arpu / mChurn : 0, prevLtv = mChurn ? prevArpu / (mChurn * 1.1) : 0
-  const conv = sum(r => r.conv), ended = sum(r => r.ended), t2p = ended ? conv / ended * 100 : 0
+  // Net revenue retention over the latest month, from the MRR movement (new MRR is excluded by definition)
+  const start = mv[10].total, prevStart = mv[9].total
+  const nrr = start ? (start + mv[11].e - mv[11].c - mv[11].h) / start * 100 : 0
+  const prevNrr = prevStart ? (prevStart + mv[10].e - mv[10].c - mv[10].h) / prevStart * 100 : 0
   const gross = M * f * 1.03, prevGross = gross / 1.029
   const kpi = (id, label, cur, prev, value, delta, color, seed, help, sub) =>
     ({ id, label, value, delta, color, help, sub, points: sparkPoints(series(cur, prev, seed)) })
   const vs = v => `vs ${v} ${PD.short}`
   const kpis = [
-    kpi('mrr', 'MRR', M, prevM, money(M), pctDelta(M, prevM), '#15703a', 1, 'Sum of monthly-normalized recurring amounts for base plans, active add-ons and extra seats as of period end. Excludes trials, tax, one-time charges and proration.', vs(money(prevM))),
+    kpi('mrr', 'MRR', M, prevM, money(M), pctDelta(M, prevM), '#15703a', 1, 'Sum of monthly-normalized recurring amounts for base plans, active add-ons and extra seats as of period end. Excludes tax, one-time charges and proration.', vs(money(prevM))),
     kpi('arr', 'ARR', M * 12, prevM * 12, money(M * 12), pctDelta(M, prevM), '#1a66f0', 2, 'MRR × 12. Derived only from MRR, never summed from annual invoices.', vs(money(prevM * 12))),
-    kpi('apt', 'Active paid workspaces', T, prevT, T.toLocaleString('en-US'), pctDelta(T, prevT), '#3d2a9e', 3, 'Distinct workspaces with recurring MRR above zero and a billable, non-terminal subscription as of period end. Excludes trials and internal workspaces.', vs(prevT)),
+    kpi('apt', 'Active paid workspaces', T, prevT, T.toLocaleString('en-US'), pctDelta(T, prevT), '#3d2a9e', 3, 'Distinct workspaces with recurring MRR above zero and a billable, non-terminal subscription as of period end. Excludes internal workspaces.', vs(prevT)),
     kpi('gross', 'Gross revenue', gross, prevGross, money(gross), pctDelta(gross, prevGross), '#b3600b', 4, 'Finalized invoice subtotals after discounts, excluding tax, issued in the selected period. Includes proration and one-time items.', vs(money(prevGross))),
     kpi('arpu', 'ARPU', arpu, prevArpu, T ? money(arpu) : '—', T ? pctDelta(arpu, prevArpu) : NONE, '#1a66f0', 5, 'MRR ÷ active paid workspaces.', T ? vs(money(prevArpu)) : 'No paid workspaces in scope'),
     kpi('ltv', 'LTV', ltv, prevLtv, mChurn ? money(ltv) : '—', mChurn ? pctDelta(ltv, prevLtv) : NONE, '#15703a', 6, 'ARPU ÷ monthly logo churn rate.', mChurn ? vs(money(prevLtv)) : 'Insufficient churn denominator'),
-    kpi('churn', 'Logo churn', churn, prevChurn, T ? churn.toFixed(1) + '%' : '—', T ? ppDelta(churn, prevChurn, true) : NONE, '#b42318', 7, 'Paid workspaces lost in the period ÷ active paid workspaces at period start. Trial expiry is excluded.', T ? vs(prevChurn.toFixed(1) + '%') : 'No paid workspaces in scope'),
-    kpi('t2p', 'Trial → paid', t2p, t2p - 2.1, ended ? t2p.toFixed(1) + '%' : '—', ended ? ppDelta(t2p, t2p - 2.1) : NONE, '#1a66f0', 8, 'Converted trials ÷ all trials that reached a terminal outcome in the period. Open trials are excluded.', ended ? vs((t2p - 2.1).toFixed(1) + '%') : 'No trial outcomes in scope')
+    kpi('churn', 'Logo churn', churn, prevChurn, T ? churn.toFixed(1) + '%' : '—', T ? ppDelta(churn, prevChurn, true) : NONE, '#b42318', 7, 'Paid workspaces lost in the period ÷ active paid workspaces at period start.', T ? vs(prevChurn.toFixed(1) + '%') : 'No paid workspaces in scope'),
+    kpi('nrr', 'Net revenue retention', nrr, prevNrr, start ? nrr.toFixed(1) + '%' : '—', start ? ppDelta(nrr, prevNrr) : NONE, '#1a66f0', 8, 'MRR kept from existing workspaces over the last month: (MRR at month start + expansion − contraction − churn) ÷ MRR at month start. New workspaces are not counted. Above 100% means existing customers grow faster than they leave.', start ? vs(prevNrr.toFixed(1) + '%') : 'No paid workspaces in scope')
   ]
 
   // Secondary KPIs
@@ -147,10 +150,9 @@ export function buildOverview({ plan, type, period }, promoSyncFailures = []) {
   })
 
   // Alerts — monitoring surfaces only; none of these approve or publish anything.
-  const pd = sum(r => r.pd), trials = sum(r => r.trials), big = sum(r => r.big), mls = sum(r => r.mls), ms = sum(r => r.ms), rt = sum(r => r.rt)
+  const pd = sum(r => r.pd), big = sum(r => r.big), mls = sum(r => r.mls), ms = sum(r => r.ms), rt = sum(r => r.rt)
   const alerts = [
     { sev: 'Critical', n: pd, title: `${pd} workspaces past due`, detail: `${money(sum(r => r.pdMrr))} revenue at risk (past-due and grace MRR)`, age: '2h ago', to: 'billing', cta: 'Open financials' },
-    { sev: 'Warning', n: trials, title: `${trials} trials end within 7 days`, detail: 'The window is a configurable rule, not a fixed value', age: '3h ago', to: 'onboarding', cta: 'Open onboarding' },
     { sev: 'Warning', n: big, title: `${big} large invoices overdue`, detail: 'Outstanding $1,000 or more and past the due date', age: '1d ago', to: 'billing', cta: 'Open financials' },
     ...promoSyncFailures.map(p => ({ sev: 'Warning', n: 1, title: '1 promo code failed Stripe sync', detail: `${p.code} is not redeemable until the sync is retried`, age: '1d ago', to: { name: 'promo-detail', params: { id: p.id } }, cta: 'Open promo code' })),
     { sev: 'Info', n: mls, title: `${mls} MLS verifications pending`, detail: 'Monitor only. Verification is agent and provider driven', age: '5h ago', to: 'compliance', cta: 'View status' },
@@ -201,7 +203,7 @@ export function buildMix(rows, mode, by) {
 
 export const ACTIVITY = [
   { cat: 'Billing', plan: 'Growth', title: 'Promo code AUTUMN26 redeemed', detail: 'Green Valley Homes · Growth · saved $35.80', age: '10m ago' },
-  { cat: 'Workspace', plan: 'Solo', title: 'New workspace created', detail: 'Lighthouse Realty · Solo', age: '14m ago' },
+  { cat: 'Workspace', plan: 'Starter', title: 'New workspace created', detail: 'Lighthouse Realty · Starter', age: '14m ago' },
   { cat: 'Billing', plan: 'Brokerage', title: 'Subscription upgraded', detail: 'Capital Brokers · Growth → Brokerage', age: '21m ago' },
   { cat: 'Billing', plan: 'Brokerage', title: 'Invoice paid', detail: 'Summit Brokers · Brokerage · $598.00', age: '34m ago' },
   { cat: 'Verification', plan: 'Growth', title: 'MLS verification confirmed by provider', detail: 'Pearl Real Estate · Growth', age: '52m ago' },

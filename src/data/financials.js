@@ -8,10 +8,9 @@ export const TODAY = '2026-10-07'
 
 export const INVOICE_STATUSES = [
   { id: 'Paid', tone: 'ok', help: 'Payment succeeded. The invoice is settled.' },
-  { id: 'Open', tone: 'info', help: 'Finalized and not yet due. Card invoices are charged on the due date; invoiced customers pay by transfer.' },
+  { id: 'Open', tone: 'info', help: 'Finalized and not yet charged. The card on file is charged on the due date.' },
   { id: 'Past due', tone: 'warn', help: 'The due date has passed and payment has not succeeded. Automatic retries (dunning) are still running.' },
   { id: 'Failed', tone: 'bad', help: 'All payment retries failed. Dunning is exhausted and the subscription was canceled or suspended.' },
-  { id: 'Refunded', tone: '', help: 'The payment was returned to the customer, fully or partly.' },
   { id: 'Void', tone: '', help: 'Canceled before payment. A void invoice is not owed and is excluded from revenue.' }
 ]
 export const statusTone = s => (INVOICE_STATUSES.find(x => x.id === s) || {}).tone || ''
@@ -20,21 +19,22 @@ export const statusHelp = s => (INVOICE_STATUSES.find(x => x.id === s) || {}).he
 export const INVOICE_TYPES = [
   { id: 'New subscription', help: 'First invoice of a new subscription.' },
   { id: 'Renewal', help: 'Recurring invoice for the next billing period: plan, extra seats and active add-ons.' },
-  { id: 'Plan change', help: 'Prorated charge when a workspace upgrades its plan mid-period.' },
-  { id: 'Extra seats', help: 'Prorated charge for seats added above the plan’s included seats.' },
-  { id: 'Add-on', help: 'Prorated charge for an add-on activated mid-period.' }
+  { id: 'Plan change', help: 'An upgrade takes effect right away. The price difference is charged for the remaining days of the period only. Downgrades start at the next renewal and create no charge.' },
+  { id: 'Extra seats', help: 'Seats bought above the plan’s included seats, charged for the remaining days of the period only. The full price applies from the next renewal.' },
+  { id: 'Add-on', help: 'An add-on activated mid-period, charged for the remaining days of the period only. The full price applies from the next renewal.' }
 ]
 export const typeHelp = t => (INVOICE_TYPES.find(x => x.id === t) || {}).help || ''
 
 const SEAT = addonById('Extra Seat')
 
 // Workspace directory: [name, plan, interval, seats, add-ons {id: qty}, admin, email, card, anchor day, first month, net terms days]
+// ListaCRM takes payment cards only, so every invoice is charged automatically on its issue date (net terms 0).
 // first month is the 0-based month the subscription started (6 = Jul 2026); months before it have no invoices.
 const WS = {
-  'WS-10008': ['Lighthouse Realty', 'Solo', 'MONTHLY', 1, { 'Extra Microsite': 1 }, 'Nour Fathy', 'nour.fathy@lighthouse-realty.example', 'Visa •• 4242', 5, 9, 0],
-  'WS-10009': ['Cedar Homes', 'Solo', 'ANNUAL', 1, { 'IDX Core': 1 }, 'Amr Samir', 'amr.samir@cedar-homes.example', 'Mastercard •• 5100', 22, 6, 0],
-  'WS-10011': ['Sahara Estates', 'Solo', 'MONTHLY', 1, {}, 'Rana Hany', 'rana.hany@sahara-estates.example', 'Visa •• 0341', 12, 6, 0],
-  'WS-10012': ['Coral Bay Realty', 'Solo', 'MONTHLY', 1, { 'IDX Core': 1 }, 'Hany Lotfy', 'hany.lotfy@coralbay-realty.example', 'Visa •• 7781', 2, 6, 0],
+  'WS-10008': ['Lighthouse Realty', 'Starter', 'MONTHLY', 1, { 'Extra Microsite': 1 }, 'Nour Fathy', 'nour.fathy@lighthouse-realty.example', 'Visa •• 4242', 5, 9, 0],
+  'WS-10009': ['Cedar Homes', 'Starter', 'ANNUAL', 1, { 'IDX Core': 1 }, 'Amr Samir', 'amr.samir@cedar-homes.example', 'Mastercard •• 5100', 22, 6, 0],
+  'WS-10011': ['Sahara Estates', 'Starter', 'MONTHLY', 1, {}, 'Rana Hany', 'rana.hany@sahara-estates.example', 'Visa •• 0341', 12, 6, 0],
+  'WS-10012': ['Coral Bay Realty', 'Starter', 'MONTHLY', 1, { 'IDX Core': 1 }, 'Hany Lotfy', 'hany.lotfy@coralbay-realty.example', 'Visa •• 7781', 2, 6, 0],
   'WS-20001': ['Green Valley Homes', 'Growth', 'MONTHLY', 5, { 'IDX Core': 1 }, 'Omar Farouk', 'omar.farouk@greenvalley-homes.example', 'Visa •• 1881', 4, 9, 0],
   'WS-20002': ['Elite HomeTeam', 'Growth', 'ANNUAL', 3, { 'IDX Pro': 1, 'Extra Microsite': 1 }, 'Sara Mansour', 'sara.mansour@elite-hometeam.example', 'Amex •• 3005', 14, 6, 0],
   'WS-20003': ['Trust Brokers', 'Growth', 'MONTHLY', 4, {}, 'Mona Adel', 'mona.adel@trust-brokers.example', 'Visa •• 6620', 8, 6, 0],
@@ -42,10 +42,10 @@ const WS = {
   'WS-20013': ['Amber Properties', 'Growth', 'MONTHLY', 3, { 'Extra Microsite': 2 }, 'Youssef Karim', 'youssef.karim@amber-properties.example', 'Visa •• 2290', 6, 6, 0],
   'WS-20021': ['Skyline Realty', 'Growth', 'MONTHLY', 4, { 'IDX Core': 1 }, 'Laila Gamal', 'laila.gamal@skyline-realty.example', 'Visa •• 0019', 3, 6, 0],
   'WS-30003': ['Summit Brokers', 'Brokerage', 'MONTHLY', 12, { 'IDX Pro': 1, 'Extra Microsite': 2 }, 'Khaled Nabil', 'khaled.nabil@summit-brokers.example', 'Amex •• 1007', 9, 6, 0],
-  'WS-30007': ['Crown Realty', 'Brokerage', 'ANNUAL', 8, { 'IDX Core': 1 }, 'Dina Aziz', 'dina.aziz@crown-realty.example', 'Bank transfer', 27, 8, 30],
+  'WS-30007': ['Crown Realty', 'Brokerage', 'ANNUAL', 8, { 'IDX Core': 1 }, 'Dina Aziz', 'dina.aziz@crown-realty.example', 'Visa •• 5566', 27, 8, 0],
   'WS-30009': ['Vista Properties', 'Brokerage', 'MONTHLY', 5, { 'IDX Pro': 1 }, 'Salma Reda', 'salma.reda@vista-properties.example', 'Visa •• 4410', 15, 6, 0],
-  'WS-40001': ['Pearl Real Estate', 'Enterprise', 'ANNUAL', 40, { 'IDX Pro': 1, 'Extra Microsite': 10 }, 'Hossam Wahba', 'hossam.wahba@pearl-realestate.example', 'Bank transfer', 15, 6, 30],
-  'WS-40002': ['Nile Crest Group', 'Enterprise', 'MONTHLY', 25, { 'IDX Pro': 1, 'Extra Microsite': 4 }, 'Mai Sherif', 'mai.sherif@nilecrest-group.example', 'Bank transfer', 1, 6, 30]
+  'WS-40001': ['Pearl Real Estate', 'Enterprise', 'ANNUAL', 40, { 'IDX Pro': 1, 'Extra Microsite': 10 }, 'Hossam Wahba', 'hossam.wahba@pearl-realestate.example', 'Amex •• 2002', 15, 6, 0],
+  'WS-40002': ['Nile Crest Group', 'Enterprise', 'MONTHLY', 25, { 'IDX Pro': 1, 'Extra Microsite': 4 }, 'Mai Sherif', 'mai.sherif@nilecrest-group.example', 'Mastercard •• 7730', 1, 6, 0]
 }
 
 export const WORKSPACE_LIST = Object.entries(WS).map(([id, w]) => ({ id, name: w[0], plan: w[1] }))
@@ -95,7 +95,7 @@ function make(wsId, issued, type, lines, extra = {}) {
     addons: Object.entries(addons).filter(([id]) => id !== 'Extra Seat').map(([id, qty]) => ({ id, qty })),
     type, lines, subtotal, discount, tax: 0, total, issued, due, terms: net ? `Net ${net}` : 'Charged automatically',
     period: extra.period || '', status: 'Paid', paidAt: issued, attempts: [{ at: issued, ok: true }],
-    refund: null, voidReason: null, nextRetry: null, failure: null
+    voidReason: null, nextRetry: null, failure: null
   }
 }
 
@@ -154,20 +154,15 @@ function build() {
     attempts: ['2026-09-12', '2026-09-15', '2026-09-19', '2026-09-26'].map(d => failedAttempt(d, 'Card expired'))
   })
   set(find('WS-40002', '2026-09-01'), {
-    status: 'Past due', paidAt: null, nextRetry: null, failure: 'Awaiting bank transfer', attempts: []
+    paidAt: '2026-09-03', attempts: [failedAttempt('2026-09-01', 'Card declined · do not honor'), { at: '2026-09-03', ok: true }]
   })
-  set(find('WS-40002', '2026-10-01'), { status: 'Open', paidAt: null, attempts: [] })
-  set(find('WS-30007', '2026-09-27'), { status: 'Open', paidAt: null, attempts: [] })
-  set(find('WS-40001', '2026-08-15'), { paidAt: '2026-09-09', attempts: [{ at: '2026-09-09', ok: true, reason: 'Bank transfer received' }] })
-  set(find('WS-20003', '2026-08-08'), { status: 'Refunded', refund: { at: '2026-08-11', amount: null, reason: 'Duplicate charge after a card update' } })
   set(find('WS-20013', '2026-10-06'), {
     paidAt: '2026-10-07', attempts: [failedAttempt('2026-10-06', 'Card declined · do not honor'), { at: '2026-10-07', ok: true }]
   })
   set(find('WS-30009', '2026-09-02', 'Add-on'), { status: 'Void', paidAt: null, attempts: [], voidReason: 'Add-on activated in error and removed the same day' })
 
   list.forEach(i => {
-    if (i.refund && i.refund.amount == null) i.refund.amount = i.total
-    i.amountPaid = i.status === 'Paid' ? i.total : i.status === 'Refunded' ? i.total - i.refund.amount : 0
+    i.amountPaid = i.status === 'Paid' ? i.total : 0
     i.amountDue = ['Open', 'Past due', 'Failed'].includes(i.status) ? i.total : 0
     i.overdue = i.amountDue > 0 && i.due < TODAY
   })
@@ -185,9 +180,7 @@ export function invoiceTimeline(i) {
   }))
   if (i.nextRetry) ev.push({ at: i.nextRetry, tone: 'warn', text: 'Next automatic retry scheduled' })
   if (i.status === 'Failed') ev.push({ at: i.attempts[i.attempts.length - 1].at, tone: 'bad', text: 'Dunning exhausted · subscription canceled' })
-  if (i.status === 'Past due' && !i.attempts.length) ev.push({ at: i.due, tone: 'warn', text: 'Due date passed · bank transfer not received' })
-  if (i.status === 'Open') ev.push({ at: i.due, tone: 'info', text: i.terms === 'Charged automatically' ? 'Card will be charged on the due date' : 'Payment expected by bank transfer' })
-  if (i.refund) ev.push({ at: i.refund.at, tone: '', text: `Refunded · ${i.refund.reason}` })
+  if (i.status === 'Open') ev.push({ at: i.due, tone: 'info', text: `Card will be charged on the due date · ${i.pm}` })
   if (i.voidReason) ev.push({ at: i.issued, tone: '', text: `Voided · ${i.voidReason}` })
   return ev
 }

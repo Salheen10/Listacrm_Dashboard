@@ -198,7 +198,8 @@ const deactivate = () => {
         </table>
       </div>
       <div v-else-if="redemptions.length" class="bo-empty">
-        No redemptions match these filters. <button class="bo-link" @click="clearFilters">Clear filters</button>
+        <div style="font-weight: 600; color: var(--bo-text)">No redemptions match these filters.</div>
+        <button class="bo-btn" style="margin-top: 12px" @click="clearFilters">Clear filters</button>
       </div>
       <div v-else class="bo-empty">This promo code has not been successfully redeemed yet.</div>
     </section>

@@ -8,8 +8,8 @@ import { LOGO_BOX, LOGO_PATHS } from './logoPaths'
 const BADGE = ['#040505', '#112511', '#265825', '#368034', '#429D3F', '#4CB548']
 const logo = (doc, x, y, h) => doc.vectorArt(x, y, h, LOGO_BOX, LOGO_PATHS, BADGE)
 
-const STATUS_COLOR = { Paid: '#15703a', Open: '#1554cc', 'Past due': '#8a4b08', Failed: '#b42318', Refunded: '#3b4658', Void: '#3b4658' }
-const STATUS_BG = { Paid: '#e6f5ec', Open: '#eaf1ff', 'Past due': '#fdf3dc', Failed: '#fdecea', Refunded: '#eef1f6', Void: '#eef1f6' }
+const STATUS_COLOR = { Paid: '#15703a', Open: '#1554cc', 'Past due': '#8a4b08', Failed: '#b42318', Void: '#3b4658' }
+const STATUS_BG = { Paid: '#e6f5ec', Open: '#eaf1ff', 'Past due': '#fdf3dc', Failed: '#fdecea', Void: '#eef1f6' }
 const MUTED = '#5b6678', LINE = '#e3e8ef'
 const seatsText = i => `${i.seats.total} (${i.seats.included} included${i.seats.extra ? ` + ${i.seats.extra} extra` : ''})`
 const addonsText = i => (i.addons.length ? i.addons.map(a => (a.qty > 1 ? `${a.id} × ${a.qty}` : a.id)).join(', ') : 'None')
@@ -81,7 +81,6 @@ function invoicePage(doc, i) {
   y += 4
   row('Total', usd(i.total), { bold: true, size: 12, gap: 20 })
   row('Amount paid', usd(i.amountPaid), { muted: true })
-  if (i.refund) row('Refunded', '−' + usd(i.refund.amount), { muted: true })
   row('Amount due', usd(i.amountDue), { bold: true, color: i.amountDue ? STATUS_COLOR[i.status] : '#0f172a' })
 
   // Status note
@@ -91,7 +90,6 @@ function invoicePage(doc, i) {
     Open: `Payment due ${fmtDate(i.due)}.`,
     'Past due': `Overdue since ${fmtDate(i.due)}. ${i.failure || ''}${i.nextRetry ? ` · next retry ${fmtDate(i.nextRetry)}` : ''}`,
     Failed: `Payment failed after ${i.attempts.length} attempts · ${i.failure}.`,
-    Refunded: i.refund ? `Refunded on ${fmtDate(i.refund.at)} · ${i.refund.reason}.` : 'Refunded.',
     Void: `Voided · ${i.voidReason || 'not owed'}.`
   }[i.status]
   doc.rect(L, y, R - L, 30, STATUS_BG[i.status])
@@ -152,7 +150,7 @@ const flat = i => ({
   addons: addonsText(i), period: i.period, subtotal: i.subtotal / 100, discount: i.discount ? i.discount.amount / 100 : 0,
   promo: i.discount ? i.discount.code : '', tax: i.tax / 100, total: i.total / 100, paid: i.amountPaid / 100, due_amt: i.amountDue / 100,
   currency: 'USD', status: i.status, issued: i.issued, due: i.due, paidAt: i.paidAt || '', pm: i.pm,
-  attempts: i.attempts.length, failure: i.failure || i.voidReason || (i.refund ? i.refund.reason : ''), stripe: i.stripeId
+  attempts: i.attempts.length, failure: i.failure || i.voidReason || '', stripe: i.stripeId
 })
 const COLS = [
   ['Invoice', 'id', 'text', 24], ['Type', 'type', 'text', 16], ['Workspace', 'workspace', 'text', 22], ['Workspace ID', 'wsId', 'text', 13],
@@ -162,7 +160,7 @@ const COLS = [
   ['Tax', 'tax', 'money', 9], ['Total', 'total', 'money', 12], ['Amount paid', 'paid', 'money', 13], ['Amount due', 'due_amt', 'money', 12],
   ['Currency', 'currency', 'text', 9], ['Status', 'status', 'text', 10], ['Issued', 'issued', 'text', 12], ['Due', 'due', 'text', 12],
   ['Paid on', 'paidAt', 'text', 12], ['Payment method', 'pm', 'text', 18], ['Payment attempts', 'attempts', 'number', 10],
-  ['Failure / refund / void reason', 'failure', 'text', 36], ['Stripe invoice', 'stripe', 'text', 24]
+  ['Failure / void reason', 'failure', 'text', 36], ['Stripe invoice', 'stripe', 'text', 24]
 ].map(([label, key, type, width]) => ({ label, key, type, width }))
 
 export function downloadInvoicesXlsx(invoices) {

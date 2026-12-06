@@ -156,17 +156,8 @@ const exportAs = kind => {
   say(`Downloaded ${label} invoice${list.length === 1 ? '' : 's'} as ${what}.`)
 }
 const downloadOne = i => { downloadInvoicePdf(i); say(`Downloaded ${i.id}.pdf`) }
-// Row actions (three dots): View opens the invoice drawer, Download saves the invoice PDF.
-const rowMenu = ref(null)
-const openRowMenu = (i, e) => {
-  if (rowMenu.value && rowMenu.value.inv.id === i.id) { rowMenu.value = null; return }
-  const b = e.currentTarget.getBoundingClientRect(), W = 180, H = 92
-  const below = b.bottom + 6 + H <= window.innerHeight
-  rowMenu.value = { inv: i, x: Math.max(8, Math.min(b.right - W, window.innerWidth - W - 8)), y: below ? b.bottom + 6 : Math.max(8, b.top - H - 6) }
-}
-const runRow = k => { const i = rowMenu.value.inv; rowMenu.value = null; if (k === 'view') openInvoice(i); else downloadOne(i) }
-const closeRowMenu = () => { rowMenu.value = null }
-const onDocClick = e => { if (!e.target.closest('.bo-menuwrap')) menuOpen.value = false; if (rowMenu.value && !e.target.closest('.bo-kebab, .bo-actmenu')) rowMenu.value = null }
+// Row actions: two actions, so two buttons — View opens the invoice drawer, the download button saves the invoice PDF.
+const onDocClick = e => { if (!e.target.closest('.bo-menuwrap')) menuOpen.value = false }
 
 /* ---------- Invoice drawer ---------- */
 const active = ref(null)
@@ -174,9 +165,9 @@ const closeBtn = ref(null)
 let lastFocus = null
 const openInvoice = i => { lastFocus = document.activeElement; active.value = i; nextTick(() => closeBtn.value?.focus()) }
 const closeInvoice = () => { active.value = null; nextTick(() => lastFocus?.focus?.()) }
-const onKey = e => { if (e.key === 'Escape') { if (rowMenu.value) { rowMenu.value = null; return } if (active.value) closeInvoice(); menuOpen.value = false } }
-onMounted(() => { document.addEventListener('click', onDocClick); document.addEventListener('keydown', onKey); window.addEventListener('scroll', closeRowMenu, true) })
-onBeforeUnmount(() => { document.removeEventListener('click', onDocClick); document.removeEventListener('keydown', onKey); window.removeEventListener('scroll', closeRowMenu, true) })
+const onKey = e => { if (e.key === 'Escape') { if (active.value) closeInvoice(); menuOpen.value = false } }
+onMounted(() => { document.addEventListener('click', onDocClick); document.addEventListener('keydown', onKey) })
+onBeforeUnmount(() => { document.removeEventListener('click', onDocClick); document.removeEventListener('keydown', onKey) })
 
 const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5)
 const statusNote = i => ({
@@ -184,7 +175,6 @@ const statusNote = i => ({
   Open: `Due in ${daysBetween(TODAY, i.due)} days`,
   'Past due': i.nextRetry ? `Retry ${fmtDate(i.nextRetry).replace(', 2026', '')}` : `${daysBetween(i.due, TODAY)} days overdue`,
   Failed: `${i.attempts.length} attempts failed`,
-  Refunded: `Refunded ${fmtDate(i.refund?.at).replace(', 2026', '')}`,
   Void: 'Not owed'
 }[i.status])
 const addonsShort = i => (i.addons.length ? i.addons.slice(0, 2) : [])
@@ -192,9 +182,8 @@ const planColor = id => planById(id)?.color
 const STATUS_TIP = [
   'Paid · settled',
   'Open · finalized, not yet due',
-  'Past due · due date passed, retries or transfer pending',
+  'Past due · card charge failed, retries running',
   'Failed · all payment retries failed',
-  'Refunded · payment returned',
   'Void · canceled, not owed'
 ].join('\n')
 </script>
@@ -436,8 +425,8 @@ const STATUS_TIP = [
               <th class="bo-num" :aria-sort="ariaSort('total')"><button class="bo-link" style="color: inherit; font-size: 12px" @click="sortBy('total')">Amount {{ sortKey === 'total' ? (sortDir === 'asc' ? '↑' : '↓') : '' }}</button></th>
               <th><span class="bo-thtip">Status <InfoTip :text="STATUS_TIP" label="What each invoice status means" /></span></th>
               <th :aria-sort="ariaSort('issued')"><button class="bo-link" style="color: inherit; font-size: 12px" @click="sortBy('issued')">Issued {{ sortKey === 'issued' ? (sortDir === 'asc' ? '↑' : '↓') : '' }}</button></th>
-              <th :aria-sort="ariaSort('due')"><span class="bo-thtip"><button class="bo-link" style="color: inherit; font-size: 12px" @click="sortBy('due')">Due {{ sortKey === 'due' ? (sortDir === 'asc' ? '↑' : '↓') : '' }}</button><InfoTip text="Card invoices are due on the issue date and charged automatically. Invoiced customers (bank transfer) have net-30 terms." label="About due dates" align="right" /></span></th>
-              <th class="bo-num">Actions</th>
+              <th :aria-sort="ariaSort('due')"><span class="bo-thtip"><button class="bo-link" style="color: inherit; font-size: 12px" @click="sortBy('due')">Due {{ sortKey === 'due' ? (sortDir === 'asc' ? '↑' : '↓') : '' }}</button><InfoTip text="Every invoice is due on its issue date and charged to the card on file. ListaCRM takes payment cards only." label="About due dates" align="right" /></span></th>
+              <th class="bo-act">Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -465,7 +454,6 @@ const STATUS_TIP = [
               <td class="bo-num nowrap">
                 <div style="font-weight: 700">{{ usd(i.total) }}</div>
                 <div v-if="i.discount" class="bo-sub2" style="color: var(--bo-good)" :title="`Promo code ${i.discount.code}`">−{{ usd(i.discount.amount) }} promo</div>
-                <div v-else-if="i.refund" class="bo-sub2">−{{ usd(i.refund.amount) }} refunded</div>
               </td>
               <td class="nowrap">
                 <span class="bo-pill" :class="statusTone(i.status)" :title="statusHelp(i.status)">{{ i.status }}</span>
@@ -473,10 +461,11 @@ const STATUS_TIP = [
               </td>
               <td class="nowrap">{{ fmtDate(i.issued) }}</td>
               <td class="nowrap" :class="{ 'bo-due-late': i.overdue }">{{ fmtDate(i.due) }}</td>
-              <td class="bo-num" @click.stop>
-                <button class="bo-iconbtn bo-kebab" :aria-label="`Actions for ${i.id}`" aria-haspopup="menu" :aria-expanded="!!rowMenu && rowMenu.inv.id === i.id" @click="openRowMenu(i, $event)">
-                  <svg class="bo-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="12" cy="19" r="1.6" /></svg>
-                </button>
+              <td class="bo-act" @click.stop>
+                <div class="bo-rowflex" style="gap: 8px; justify-content: flex-end; flex-wrap: nowrap">
+                  <button class="bo-btn sm" @click="openInvoice(i)">View</button>
+                  <button class="bo-iconbtn" :aria-label="`Download ${i.id} as PDF`" title="Download PDF" @click="downloadOne(i)"><svg class="bo-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14" /></svg></button>
+                </div>
               </td>
             </tr>
           </tbody>
@@ -609,10 +598,6 @@ const STATUS_TIP = [
       <div v-if="toast" class="bo-banner" style="position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 70; box-shadow: 0 10px 30px rgba(15,23,42,.18)">{{ toast }}</div>
     </div>
 
-    <div v-if="rowMenu" class="bo-menu bo-actmenu" role="menu" :aria-label="`Actions for ${rowMenu.inv.id}`" :style="{ position: 'fixed', left: rowMenu.x + 'px', top: rowMenu.y + 'px', right: 'auto', minWidth: '180px' }">
-      <button role="menuitem" @click.stop="runRow('view')">View invoice</button>
-      <button role="menuitem" @click.stop="runRow('download')">Download PDF</button>
-    </div>
 
     <!-- ================= Invoice drawer ================= -->
     <template v-if="active">
@@ -643,7 +628,7 @@ const STATUS_TIP = [
         <div class="bo-drawer-body">
           <section class="bo-card bo-pad">
             <h2 class="bo-h2" style="font-size: 15px; margin-bottom: 6px">Workspace</h2>
-            <div class="bo-kv"><span>Workspace</span><span><RouterLink class="bo-link" style="font-size: 14px" :to="{ name: 'workspaces', query: { q: active.wsId } }">{{ active.workspace }}</RouterLink> <span class="bo-hint">{{ active.wsId }}</span></span></div>
+            <div class="bo-kv"><span>Workspace</span><span><RouterLink class="bo-link" style="font-size: 14px" :to="{ name: 'customers', query: { q: active.workspace } }">{{ active.workspace }}</RouterLink> <span class="bo-hint">{{ active.wsId }}</span></span></div>
             <div class="bo-kv"><span>Billing admin</span><span>{{ active.admin }}<div class="bo-hint" style="font-weight: 400">{{ active.email }}</div></span></div>
             <div class="bo-kv"><span class="bo-thtip">Plan <InfoTip text="Plan on the subscription when this invoice was issued. It may differ from the workspace’s plan today." label="About the plan at invoice time" /></span><span><i class="bo-dot" :style="{ background: planColor(active.plan) }"></i>{{ active.plan }} · {{ INTERVAL_SHORT[active.interval] }}</span></div>
             <div class="bo-kv"><span>Seats</span><span>{{ active.seats.total }} <span class="bo-hint" style="font-weight: 400">· {{ active.seats.included }} included{{ active.seats.extra ? ` + ${active.seats.extra} extra` : '' }}</span></span></div>

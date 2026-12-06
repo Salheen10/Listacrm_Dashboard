@@ -681,3 +681,43 @@ button.bo-tick:focus-visible { outline: 2px solid var(--bo-primary); outline-off
 .bo-close .bo-ic { width: 13px; height: 13px; }
 .bo-close.soon { color: var(--bo-warn); }
 .bo-close.overdue { color: var(--bo-bad); }
+
+/* ---------- Seat usage meter (Figma: Seat usage · Healthy / Underused / At cap) ---------- */
+.bo-seatbar { height: 8px; border-radius: 4px; background: var(--bo-chart-track); overflow: hidden; }
+.bo-seatbar.sm { height: 6px; margin-top: 4px; }
+.bo-seatbar > div { height: 100%; border-radius: inherit; background: var(--bo-primary); }
+.bo-seatbar.under > div { background: #c98a1e; }
+.bo-seatbar.cap > div { background: var(--bo-purple); }
+.bo-pill.neutral { background: var(--bo-neutral-soft); color: #3b4658; }
+.bo-tl-dot.purple { background: var(--bo-purple); }
+.bo-tl-dot.neutral { background: #94a3b8; }
+
+/* Customers: KPI cards that filter the list */
+.bo-kpi.click { cursor: pointer; transition: border-color 0.15s; }
+.bo-kpi.click:hover { border-color: var(--bo-primary); }
+.bo-kpi.click:focus-visible { outline: 2px solid var(--bo-primary); outline-offset: 2px; }
+.bo-menu .bo-dangertext { color: var(--bo-bad); }
+.bo-menu button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* ---------- IDX Requests: vertical steps, sortable headers ---------- */
+.bo-vsteps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.bo-vsteps li { position: relative; display: flex; align-items: center; gap: 8px; padding: 5px 0 5px 22px; font-size: 13px; color: var(--bo-muted); }
+.bo-vsteps li .dot { position: absolute; left: 3px; top: 50%; width: 10px; height: 10px; margin-top: -5px; border-radius: 50%; border: 2px solid #c3cad6; background: #fff; }
+.bo-vsteps li:not(:last-child)::after { content: ''; position: absolute; left: 7px; top: calc(50% + 6px); height: calc(100% - 12px); width: 2px; background: #e3e7ee; }
+.bo-vsteps li.done { color: var(--bo-text); }
+.bo-vsteps li.done .dot { background: var(--bo-good); border-color: var(--bo-good); }
+.bo-vsteps li.done::after { background: var(--bo-good); }
+.bo-vsteps li.now { color: var(--bo-text); font-weight: 700; }
+.bo-vsteps li.now .dot { border-color: var(--bo-primary); box-shadow: 0 0 0 3px var(--bo-primary-soft); }
+.bo-sortbtn { border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; text-transform: inherit; letter-spacing: inherit; }
+.bo-sortbtn:hover { color: var(--bo-text); }
+.bo-sortbtn:focus-visible { outline: 2px solid var(--bo-primary); outline-offset: 2px; border-radius: 4px; }
+/* Row actions menu (RowMenu.vue): fixed so a scrolling table never clips it */
+.bo-rowmenu { position: fixed; right: auto; z-index: 60; min-width: 0; }
+.bo-rowmenu button { padding: 7px 10px; }
+/* Actions column: hugs its buttons or ⋮, header and cell centred on the same axis */
+.bo-table th.bo-act, .bo-table td.bo-act { text-align: center; width: 1%; white-space: nowrap; }
+.bo-table td.bo-act .bo-rowflex { justify-content: center !important; }
+
+.bo-grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+@media (max-width: 1100px) { .bo-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

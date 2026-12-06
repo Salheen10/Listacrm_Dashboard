@@ -52,10 +52,10 @@ export const totalsOf = p => {
 
 // Workspace plan and the billing admin who redeemed, by workspace id (mock directory).
 const WORKSPACES = {
-  'WS-10008': ['Solo', 'Nour Fathy', 'nour.fathy@lighthouse-realty.example'],
-  'WS-10009': ['Solo', 'Amr Samir', 'amr.samir@cedar-homes.example'],
-  'WS-10011': ['Solo', 'Rana Hany', 'rana.hany@sahara-estates.example'],
-  'WS-10012': ['Solo', 'Hany Lotfy', 'hany.lotfy@coralbay-realty.example'],
+  'WS-10008': ['Starter', 'Nour Fathy', 'nour.fathy@lighthouse-realty.example'],
+  'WS-10009': ['Starter', 'Amr Samir', 'amr.samir@cedar-homes.example'],
+  'WS-10011': ['Starter', 'Rana Hany', 'rana.hany@sahara-estates.example'],
+  'WS-10012': ['Starter', 'Hany Lotfy', 'hany.lotfy@coralbay-realty.example'],
   'WS-20001': ['Growth', 'Omar Farouk', 'omar.farouk@greenvalley-homes.example'],
   'WS-20002': ['Growth', 'Sara Mansour', 'sara.mansour@elite-hometeam.example'],
   'WS-20003': ['Growth', 'Mona Adel', 'mona.adel@trust-brokers.example'],
@@ -109,23 +109,23 @@ const seed = () => [
   {
     id: 'promo-renew15', code: 'RENEW15', name: 'Winter renewal retention', label: '15% off your next renewal',
     desc: 'Retention offer applied at the next renewal charge.',
-    target: 'RENEWAL', mode: 'PERCENTAGE', value: 15, currency: 'USD', scope: ['Solo', 'Growth'], interval: 'BOTH', cap: null,
+    target: 'RENEWAL', mode: 'PERCENTAGE', value: 15, currency: 'USD', scope: ['Starter', 'Growth'], interval: 'BOTH', cap: null,
     start: '2026-11-01T00:00', end: '2027-01-31T23:59', tz: 'UTC', manual: null, sync: 'Synced', draft: false,
     stripe: { coupon: 'co_renew15', promotion: 'promo_renew15' }, createdBy: ACTOR, createdAt: '2026-09-29T17:02',
     reds: [], failed: [],
     audit: [log('2026-09-29T17:02', 'Promo code created (scheduled)'), log('2026-09-29T17:02', 'Stripe coupon and promotion code synced', 'System')]
   },
   {
-    id: 'promo-welcome100', code: 'WELCOME100', name: 'Solo launch — first month free', label: 'First month free',
-    desc: 'Full discount on the first Solo invoice.',
-    target: 'PLAN', mode: 'FULL_DISCOUNT', value: 0, currency: 'USD', scope: ['Solo'], interval: 'MONTHLY', cap: null,
+    id: 'promo-welcome100', code: 'WELCOME100', name: 'Starter launch — first month free', label: 'First month free',
+    desc: 'Full discount on the first Starter invoice.',
+    target: 'PLAN', mode: 'FULL_DISCOUNT', value: 0, currency: 'USD', scope: ['Starter'], interval: 'MONTHLY', cap: null,
     start: '2026-04-01T00:00', end: '2026-06-30T23:59', tz: 'UTC', manual: null, sync: 'Synced', draft: false,
     stripe: { coupon: 'co_welcome100', promotion: 'promo_welcome100' }, createdBy: ACTOR, createdAt: '2026-03-27T11:45',
     reds: [
-      red('Lighthouse Realty', 'WS-10008', 'INV-26-0058', 'Solo', '2026-06-22T10:10'),
-      red('Cedar Homes', 'WS-10009', 'INV-26-0031', 'Solo', '2026-06-09T13:26'),
-      red('Sahara Estates', 'WS-10011', 'INV-25-0988', 'Solo', '2026-05-15T09:02'),
-      red('Coral Bay Realty', 'WS-10012', 'INV-25-0941', 'Solo', '2026-04-28T16:48')
+      red('Lighthouse Realty', 'WS-10008', 'INV-26-0058', 'Starter', '2026-06-22T10:10'),
+      red('Cedar Homes', 'WS-10009', 'INV-26-0031', 'Starter', '2026-06-09T13:26'),
+      red('Sahara Estates', 'WS-10011', 'INV-25-0988', 'Starter', '2026-05-15T09:02'),
+      red('Coral Bay Realty', 'WS-10012', 'INV-25-0941', 'Starter', '2026-04-28T16:48')
     ],
     failed: [],
     audit: [log('2026-03-27T11:45', 'Promo code created'), log('2026-06-30T23:59', 'Promo code expired', 'System')]
