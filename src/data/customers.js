@@ -67,7 +67,9 @@ function enrich(s, i) {
     invoicesPaid: paidMonths,
     // Microsites and IDX requests live in data/idx.js. The skipped draws keep the seeded numbers of later workspaces stable.
     web: (() => { if (s.addons.some(a => a.id.startsWith('IDX'))) rnd(); rnd(); rnd(); return { emailDomain: rnd() < 0.7 ? 'Verified' : 'Not set up' } })(),
-    tags: []
+    tags: [],
+    // Profile fields operators can edit (POC 3.1). Phone numbers use the fictional 555 range.
+    logo: null, country: 'US', timezone: 'America/New_York', phoneCountry: 'US', phone: `(305) 555-${String(1000 + (i * 37) % 9000).slice(-4)}`
   }
 }
 
@@ -77,7 +79,7 @@ export const wsById = id => WORKSPACES.find(w => w.id === id)
 // Seeded suspensions so the directory shows real examples: billing ones from failed payments, policy ones from active
 const susp = []
 WORKSPACES.filter(w => w.status === 'Grace period').slice(0, 4).forEach((w, i) => susp.push([w.id, i < 3 ? 'Billing' : 'Chargeback', -int(2, 9)]))
-WORKSPACES.filter(w => w.status === 'Past due').slice(0, 1).forEach(w => susp.push([w.id, 'Chargeback', -4]))
+WORKSPACES.filter(w => w.status === 'Grace period').slice(4, 5).forEach(w => susp.push([w.id, 'Chargeback', -4]))
 WORKSPACES.filter(w => w.status === 'Active' && !w.fixed).slice(40, 43).forEach((w, i) => susp.push([w.id, ['Policy or terms', 'Security', 'Owner request'][i], -int(3, 20)]))
 export const SEED_SUSPENSIONS = susp.map(([id, reason, d]) => ({ id, reason, at: addDays(TODAY, d) + 'T10:' + String(10 + (-d % 40)).padStart(2, '0'), by: 'Ops Admin', note: reason === 'Billing' ? 'Grace period ended without payment.' : reason === 'Chargeback' ? 'Card issuer reversed the last payment.' : 'See internal notes.' }))
 
@@ -113,8 +115,10 @@ export function seedInvoices(w) {
   let d = w.status === 'Cancelled' ? w.endsAt : w.renews && daysFrom(w.renews) <= 0 ? w.renews : addDays(w.renews || TODAY, -step)
   let n = 0
   while (d && daysFrom(d) >= daysFrom(w.since) && n < 14) {
-    const failed = n === 0 && ['Past due', 'Grace period'].includes(w.status)
-    out.push({ id: `INV-${w.id.slice(3)}-${String(40 - n).padStart(3, '0')}`, issued: d, due: addDays(d, 7), status: failed ? 'Failed' : 'Paid', total: amount })
+    const failed = n === 0 && w.status === 'Grace period'
+    // Cards are charged on the issue date, so a paid invoice is paid the day it is issued
+    out.push({ id: `INV-${w.id.slice(3)}-${String(40 - n).padStart(3, '0')}`, issued: d, due: addDays(d, 7), status: failed ? 'Failed' : 'Paid', total: amount,
+      period: [d, addDays(d, step - 1)], plan: `${w.plan} · ${w.interval}`, paidAt: failed ? null : d })
     d = addDays(d, -step); n++
   }
   return out
@@ -123,7 +127,7 @@ export function seedInvoices(w) {
 /* ---------- Seeded operator activity (audit log for customer actions) ---------- */
 export function seedActivity() {
   const ev = []
-  SEED_SUSPENSIONS.forEach(s => ev.push({ at: s.at, actor: s.by, action: 'Suspended workspace', ws: s.id, detail: `${s.reason} · ${s.note}`, tone: 'bad' }))
+  SEED_SUSPENSIONS.forEach(s => ev.push({ at: s.at, actor: s.by, action: 'Suspended workspace', ws: s.id, detail: s.note, tone: 'bad', from: wsById(s.id)?.status || 'Active', to: 'Suspended', reason: s.reason }))
   const pick = WORKSPACES.filter(w => w.status !== 'Cancelled').slice(6, 40)
   const A = [
     ['Support', 'Added internal note', 'Owner asked how to import leads from a CSV.', 'info'],

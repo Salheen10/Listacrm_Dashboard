@@ -134,6 +134,7 @@ export function systemEvents(w, members = [], invoices = [], usage) {
       if (m.status === 'Invite expired') push(addDays(m.invited, 7), { category: 'Users, Roles & Seats', event: 'Invitation Status Changed', status: 'Expired', level: 'Warning', actor: 'ListaCRM', actorType: 'System', detail: `Invitation for ${m.email} is now Expired.`, followUp: 'Pending invite — ask the owner to resend or cancel' })
     } else if (!m.owner && m.joined && -daysFrom(m.joined) <= 120) {
       push(m.joined, { category: 'Users, Roles & Seats', event: 'Invitation Status Changed', status: 'Accepted', level: 'Success', actor: m.name, actorType: 'User', detail: `Invitation for ${m.email} is now Accepted.` })
+      push(m.joined, { category: 'Users, Roles & Seats', event: 'Seat Assignment Changed', status: 'Assigned', level: 'Success', actor: 'ListaCRM', actorType: 'System', detail: `A seat was Assigned for ${m.name}.` })
     }
   }
   // Subscription, Billing & Add-ons
@@ -156,7 +157,9 @@ export function systemEvents(w, members = [], invoices = [], usage) {
   return out
 }
 
-// Operator actions (Backoffice) mapped to the BRD categories and event names
+// Operator actions (Backoffice) mapped to the BRD categories, event names and status values of the Audit Events sheet.
+// [category, event, status, level, follow-up]. Where the sheet has no value for an action, the closest one is used and
+// the product word stays in the details (Deactivated user → Suspended; Withdrawn cancellation stays until decided).
 export const OPERATOR_EVENTS = {
   'Suspended workspace': ['Workspace & Onboarding', 'Workspace Status Changed', 'Suspended', 'Critical', 'Suspension — high-priority follow-up'],
   'Reactivated workspace': ['Workspace & Onboarding', 'Workspace Status Changed', 'Reactivated', 'Success'],
@@ -166,11 +169,21 @@ export const OPERATOR_EVENTS = {
   'Invited user': ['Users, Roles & Seats', 'Invitation Status Changed', 'Sent', 'Pending'],
   'Cancelled invitation': ['Users, Roles & Seats', 'Invitation Status Changed', 'Cancelled', 'Success'],
   'Resent invitation': ['Users, Roles & Seats', 'Invitation Status Changed', 'Resent', 'Pending'],
-  'Restored invitation': ['Users, Roles & Seats', 'Invitation Status Changed', 'Restored', 'Pending'],
-  'Deactivated user': ['Users, Roles & Seats', 'User Status Changed', 'Deactivated', 'Warning'],
+  'Restored invitation': ['Users, Roles & Seats', 'Invitation Status Changed', 'Sent', 'Pending'],
+  'Deactivated user': ['Users, Roles & Seats', 'User Status Changed', 'Suspended', 'Warning'],
   'Reactivated user': ['Users, Roles & Seats', 'User Status Changed', 'Reactivated', 'Success'],
+  'Assigned seat': ['Users, Roles & Seats', 'Seat Assignment Changed', 'Assigned', 'Success'],
+  'Unassigned seat': ['Users, Roles & Seats', 'Seat Assignment Changed', 'Unassigned', 'Pending'],
   'Changed user email': ['Users, Roles & Seats', 'User Email Changed', 'Changed', 'Success'],
-  'Sent password reset': ['Security & Access', 'Authentication / Session Event', 'Password Reset Sent', 'Success'],
+  'Sent password reset': ['Security & Access', 'Authentication / Session Event', 'Force Re-auth', 'Success'],
+  'Signed out all sessions': ['Security & Access', 'Authentication / Session Event', 'Session Revoked', 'Warning'],
+  'Disabled microsite': ['Microsite, Domain & SSL', 'Microsite Publish Status', 'Disabled', 'Critical', 'Microsite taken offline — tell the agent what to fix'],
+  'Restored microsite': ['Microsite, Domain & SSL', 'Microsite Publish Status', 'Restored', 'Success'],
   'Added internal note': ['Workspace & Onboarding', 'Internal Note Added', 'Added', 'Success']
+}
+// Subscription events (SUB_EVENTS) mapped to the sheet's event names
+export const SUB_EVENT_NAMES = {
+  'Plan change': 'Plan Changed', 'Subscription renewal': 'Subscription Renewal', 'Invoice status': 'Invoice Status Changed', 'Grace period': 'Grace Period Status',
+  Cancellation: 'Cancellation', 'Seat purchase': 'Seat Purchase', 'Seat reduction': 'Seat Reduction', 'Add-on purchase': 'Add-on Purchase', 'Add-on status': 'Add-on Status Changed', 'Add-on assignment': 'Add-on Assigned'
 }
 export { DAY }

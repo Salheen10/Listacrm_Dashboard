@@ -66,15 +66,27 @@ const MOVE_KEYS = [['n', 'New', '#1a66f0'], ['e', 'Expansion', '#8db8ff'], ['c',
 const moveMax = computed(() => Math.max(...months.value.map(m => m.n + m.e + m.c + m.h)) || 1)
 
 /* ---------- Churn & retention ---------- */
+// Months of MRR movement in each period (MTD and 30 days use the latest month; YTD is Jan–Oct 2026)
+const WINDOW_MONTHS = { mtd: 1, d30: 1, d90: 3, ytd: 10 }
 const churn = computed(() => {
   const ms = months.value
   const rows = ms.map((m, i) => {
     const prev = i ? ms[i - 1].total : m.total - m.net
     return { label: m.short, full: m.label, gross: (m.c + m.h) / prev * 100, net: (m.c + m.h - m.e) / prev * 100 }
   })
-  const last = rows[rows.length - 1]
   const max = Math.max(...rows.map(r => Math.max(Math.abs(r.gross), Math.abs(r.net)))) || 1
-  return { rows, last, max, logo: data.value.kpis.find(k => k.id === 'churn') }
+  // Every churn and retention card uses the same window: the period picked at the top of the page.
+  // Revenue figures sum the monthly movements in that window over MRR at the window's start.
+  const n = WINDOW_MONTHS[period.value], win = ms.slice(-n)
+  const start = ms.length > n ? ms[ms.length - n - 1].total : win[0].total - win[0].net
+  const sum = k => win.reduce((x, m) => x + m[k], 0)
+  const lost = sum('c') + sum('h'), exp = sum('e')
+  const w = {
+    months: win.length === 1 ? win[0].label : `${win[0].label} – ${win[win.length - 1].label}`,
+    gross: lost / start * 100, net: (lost - exp) / start * 100,
+    grr: (start - lost) / start * 100, nrr: (start + exp - lost) / start * 100
+  }
+  return { rows, max, w, logo: data.value.kpis.find(k => k.id === 'churn') }
 })
 const churnMonth = ref(11)
 const reasonsTotal = CANCEL_REASONS.reduce((x, r) => x + r.n, 0)
@@ -173,8 +185,7 @@ const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5
 const statusNote = i => ({
   Paid: `Paid ${fmtDate(i.paidAt).replace(', 2026', '')}`,
   Open: `Due in ${daysBetween(TODAY, i.due)} days`,
-  'Past due': i.nextRetry ? `Retry ${fmtDate(i.nextRetry).replace(', 2026', '')}` : `${daysBetween(i.due, TODAY)} days overdue`,
-  Failed: `${i.attempts.length} attempts failed`,
+  Failed: i.nextRetry ? `Retry ${fmtDate(i.nextRetry).replace(', 2026', '')}` : `${i.attempts.length} attempts failed`,
   Void: 'Not owed'
 }[i.status])
 const addonsShort = i => (i.addons.length ? i.addons.slice(0, 2) : [])
@@ -182,8 +193,7 @@ const planColor = id => planById(id)?.color
 const STATUS_TIP = [
   'Paid · settled',
   'Open · finalized, not yet due',
-  'Past due · card charge failed, retries running',
-  'Failed · all payment retries failed',
+  'Failed · card charge failed; retries run during the grace period',
   'Void · canceled, not owed'
 ].join('\n')
 </script>
@@ -495,25 +505,36 @@ const STATUS_TIP = [
 
     <!-- ================= Churn & retention ================= -->
     <div v-if="tab === 'churn'" id="fin-panel-churn" role="tabpanel" aria-labelledby="fin-tab-churn" class="bo-stack" style="gap: 16px">
-      <section class="bo-grid-stats" aria-label="Churn KPIs">
+      <div class="bo-hint">All cards use the same window: <strong style="color: var(--bo-text)">{{ PERIODS[period].label }}</strong> · {{ data.period.range }}. Revenue figures use MRR at the start of the window ({{ churn.w.months }}).</div>
+      <section class="bo-grid-stats fin-churn-grid" aria-label="Churn and retention KPIs">
         <div class="bo-card bo-stat">
           <div class="bo-kpi-label bo-thtip">Logo churn · {{ PERIOD_SHORT[period] }} <InfoTip :text="churn.logo.help" label="How logo churn is calculated" /></div>
           <div class="bo-kpi-value sm">{{ churn.logo.value }}</div>
           <div class="bo-hint">cancellations ÷ active at period start</div>
         </div>
         <div class="bo-card bo-stat">
-          <div class="bo-kpi-label bo-thtip">Gross revenue churn <InfoTip text="(Contraction + churned MRR) ÷ MRR at the start of the month. Expansion is not netted off." label="How gross revenue churn is calculated" /></div>
-          <div class="bo-kpi-value sm">{{ churn.last.gross.toFixed(1) }}%</div>
-          <div class="bo-hint">{{ months[11].label }}</div>
+          <div class="bo-kpi-label bo-thtip">Gross revenue churn · {{ PERIOD_SHORT[period] }} <InfoTip text="(Contraction + churned MRR in the period) ÷ MRR at the start of the period. Expansion is not netted off." label="How gross revenue churn is calculated" /></div>
+          <div class="bo-kpi-value sm">{{ churn.w.gross.toFixed(1) }}%</div>
+          <div class="bo-hint">MRR lost to downgrades and cancellations</div>
         </div>
         <div class="bo-card bo-stat">
-          <div class="bo-kpi-label bo-thtip">Net revenue churn <InfoTip text="(Contraction + churned MRR − expansion MRR) ÷ MRR at the start of the month. Negative means expansion outgrew losses." label="How net revenue churn is calculated" /></div>
-          <div class="bo-kpi-value sm" :style="{ color: churn.last.net < 0 ? 'var(--bo-good)' : 'inherit' }">{{ churn.last.net.toFixed(1) }}%</div>
-          <div class="bo-hint">{{ churn.last.net < 0 ? 'expansion offsets losses' : 'after expansion' }}</div>
+          <div class="bo-kpi-label bo-thtip">Net revenue churn · {{ PERIOD_SHORT[period] }} <InfoTip text="(Contraction + churned MRR − expansion MRR in the period) ÷ MRR at the start of the period. Negative means expansion outgrew losses." label="How net revenue churn is calculated" /></div>
+          <div class="bo-kpi-value sm" :style="{ color: churn.w.net < 0 ? 'var(--bo-good)' : 'inherit' }">{{ churn.w.net.toFixed(1) }}%</div>
+          <div class="bo-hint">{{ churn.w.net < 0 ? 'expansion offsets losses' : 'after expansion' }}</div>
+        </div>
+        <div class="bo-card bo-stat">
+          <div class="bo-kpi-label bo-thtip">Gross revenue retention · {{ PERIOD_SHORT[period] }} <InfoTip text="GRR: (MRR at period start − contraction − churned MRR) ÷ MRR at period start. Expansion is not counted, so it can’t go above 100%." label="How gross revenue retention is calculated" /></div>
+          <div class="bo-kpi-value sm">{{ churn.w.grr.toFixed(1) }}%</div>
+          <div class="bo-hint">existing MRR kept, without expansion</div>
+        </div>
+        <div class="bo-card bo-stat">
+          <div class="bo-kpi-label bo-thtip">Net revenue retention · {{ PERIOD_SHORT[period] }} <InfoTip text="NRR: (MRR at period start + expansion − contraction − churned MRR) ÷ MRR at period start. New workspaces are not counted. Above 100% means existing customers grow faster than they leave." label="How net revenue retention is calculated" align="right" /></div>
+          <div class="bo-kpi-value sm" :style="{ color: churn.w.nrr >= 100 ? 'var(--bo-good)' : 'inherit' }">{{ churn.w.nrr.toFixed(1) }}%</div>
+          <div class="bo-hint">existing MRR kept, with expansion</div>
         </div>
         <div class="bo-card bo-stat">
           <div class="bo-kpi-label bo-thtip">Reactivations · {{ PERIOD_SHORT[period] }} <InfoTip text="Workspaces that canceled or failed payment and started a paid subscription again in the period." label="About reactivations" align="right" /></div>
-          <div class="bo-kpi-value sm">{{ REACTIVATIONS }}</div>
+          <div class="bo-kpi-value sm">{{ REACTIVATIONS[period] }}</div>
           <div class="bo-hint">returned to a paid plan</div>
         </div>
       </section>

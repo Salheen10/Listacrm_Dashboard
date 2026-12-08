@@ -723,3 +723,21 @@ button.bo-tick:focus-visible { outline: 2px solid var(--bo-primary); outline-off
 
 .bo-grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
 @media (max-width: 1100px) { .bo-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* IDX request: what the agent confirmed on the form */
+.bo-acks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.bo-acks li { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 8px; background: var(--bo-good-soft); font-size: 14px; }
+.bo-acks .bo-ic { flex: none; width: 16px; height: 16px; color: var(--bo-good); stroke-width: 2.5; }
+
+/* Copy one value (IDX request → MLS Grid fields) */
+.bo-copyval { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.bo-copyval > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.bo-copybtn { flex: none; width: 28px; height: 28px; margin: -4px 0; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--bo-muted); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }
+.bo-copybtn:hover { background: var(--bo-bg); border-color: var(--bo-line); color: var(--bo-text); }
+.bo-copybtn:focus-visible { outline: 2px solid var(--bo-primary); outline-offset: 1px; }
+.bo-copybtn.done { color: var(--bo-good); }
+.bo-copybtn .bo-ic { width: 16px; height: 16px; }
+.bo-drawer-foot { background: #fff; border-top: 1px solid var(--bo-line); padding: 12px 20px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+/* A note Ops typed when changing a request's state */
+.bo-lognote { display: block; margin-top: 6px; padding: 8px 12px; border-left: 3px solid var(--bo-primary); background: var(--bo-bg); border-radius: 0 6px 6px 0; font-size: 14px; }
+.bo-lognote strong { display: block; font-size: 12px; color: var(--bo-muted); font-weight: 600; margin-bottom: 2px; }

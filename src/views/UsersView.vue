@@ -11,7 +11,7 @@ import { money, fmtDate } from '../utils/format'
 import InfoTip from '../components/InfoTip.vue'
 import { PLANS, planById } from '../data/catalog'
 import { addDays, daysFrom } from '../data/subscriptions'
-import { TYPES, ONBOARDING_STEPS } from '../data/customers'
+import { ONBOARDING_STEPS } from '../data/customers'
 import { activity, trend, adoption, joinedWithin, DAY, TODAY } from '../data/users'
 import { usageOf, milestones, MILESTONES, FEATURES, CATEGORIES } from '../data/usage'
 
@@ -27,10 +27,12 @@ const planColor = id => planById(id)?.color || '#94a3b8'
 
 /* ---------- Scope (page filters, kept in the URL so a view can be shared) ---------- */
 const q0 = route.query
-const type = ref(TYPES.some(t => t.id === q0.type) ? q0.type : 'all')
+// Old shared links may still carry ?type= (the Type filter was removed: Plan decides the workspace type)
+if (q0.type) { const { type: _t, ...rest } = q0; router.replace({ query: rest }) }
 const wsStatus = ref(typeof q0.status === 'string' ? q0.status : 'all')
-const inPlanType = w => (app.filters.plan === 'all' || w.plan === app.filters.plan) && (type.value === 'all' || w.type === type.value)
-const wsAll = computed(() => cs.list.filter(inPlanType)) // cancelled included: signups and churn need them
+// Plan is the only scope filter: the workspace type follows from it
+const inPlan = w => app.filters.plan === 'all' || w.plan === app.filters.plan
+const wsAll = computed(() => cs.list.filter(inPlan)) // cancelled included: signups and churn need them
 const wsOpen = computed(() => wsAll.value.filter(w => w.access !== 'Cancelled'))
 // Workspace status options come from the data, with counts, so an empty option is never offered blindly
 const STATUS_TIP = 'Active: paid and working. Grace period: the last payment failed and ListaCRM is retrying. Cancelling: ends at the end of the paid period. Suspended: nobody can sign in.'
@@ -43,8 +45,8 @@ const wsScoped = computed(() => wsOpen.value.filter(w => wsStatus.value === 'all
 const wsIds = computed(() => new Set(wsScoped.value.map(w => w.id)))
 const people = computed(() => cs.users.filter(u => wsIds.value.has(u.ws) && (u.status === 'Active' || u.status === 'Deactivated')))
 const active = computed(() => people.value.filter(u => u.status === 'Active'))
-const pageFiltered = computed(() => app.filters.plan !== 'all' || type.value !== 'all' || wsStatus.value !== 'all')
-const resetPage = () => { app.filters.plan = 'all'; type.value = 'all'; wsStatus.value = 'all' }
+const pageFiltered = computed(() => app.filters.plan !== 'all' || wsStatus.value !== 'all')
+const resetPage = () => { app.filters.plan = 'all'; wsStatus.value = 'all' }
 
 /* ---------- KPIs (same four as the live page) ---------- */
 const act = computed(() => activity(active.value))
@@ -179,8 +181,8 @@ const clearFeat = () => { fq.value = ''; fcat.value = 'all'; fadopt.value = 'all
 const ariaSort = k => (fsort.value === k ? (k === 'name' ? 'ascending' : 'descending') : 'none')
 const sortMark = k => (fsort.value === k ? (k === 'name' ? ' ↑' : ' ↓') : '')
 const avgText = v => (v == null ? '—' : v >= 100 ? n(Math.round(v)) : v.toFixed(1))
-watch([type, wsStatus, fq, fcat, fadopt, fsort], ([t, st, q, c, a, so]) => {
-  const keep = { ...route.query, type: t === 'all' ? undefined : t, status: st === 'all' ? undefined : st, fq: q.trim() || undefined, fcat: c === 'all' ? undefined : c, fadopt: a === 'all' ? undefined : a, fsort: so === 'share' ? undefined : so }
+watch([wsStatus, fq, fcat, fadopt, fsort], ([st, q, c, a, so]) => {
+  const keep = { ...route.query, type: undefined, status: st === 'all' ? undefined : st, fq: q.trim() || undefined, fcat: c === 'all' ? undefined : c, fadopt: a === 'all' ? undefined : a, fsort: so === 'share' ? undefined : so }
   router.replace({ query: Object.fromEntries(Object.entries(keep).filter(([, v]) => v !== undefined)) })
 })
 const quiet = computed(() => wsScoped.value.map(w => {
@@ -229,13 +231,6 @@ const months = computed(() => Array.from({ length: 6 }, (_, i) => {
           <select id="usr-plan" v-model="app.filters.plan" class="bo-in">
             <option value="all">All plans</option>
             <option v-for="p in PLANS" :key="p.id" :value="p.id">{{ p.id }}</option>
-          </select>
-        </div>
-        <div style="width: 160px">
-          <div class="bo-flabel bo-thtip"><label for="usr-type">Type</label><InfoTip :text="TYPES.map(t => `${t.id}: ${t.help}`).join('\n')" label="What each workspace type means" align="right" /></div>
-          <select id="usr-type" v-model="type" class="bo-in">
-            <option value="all">All types</option>
-            <option v-for="t in TYPES" :key="t.id" :value="t.id">{{ t.id }}</option>
           </select>
         </div>
         <div style="width: 170px">

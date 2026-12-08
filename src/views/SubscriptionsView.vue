@@ -36,11 +36,11 @@ const kpis = computed(() => {
   const seatsPaid = p.reduce((x, s) => x + s.seats.paid, 0), seatsUsed = p.reduce((x, s) => x + s.seats.used, 0)
   return [
     { id: 'paid', label: 'Paid subscriptions', value: p.length.toLocaleString(), sub: `${p.length - risk.length} in good standing · ${risk.length} payment issues`,
-      help: 'Workspaces on a paid plan: Active, Past due, Grace period and Cancelling (still billed until the period ends). Cancelled workspaces are not counted.' },
+      help: 'Workspaces on a paid plan: Active, Grace period and Cancelling (still billed until the period ends). Cancelled workspaces are not counted.' },
     { id: 'new', label: 'New in 30 days', value: fresh.value.length.toLocaleString(), sub: `${money(fresh.value.reduce((x, s) => x + s.mrr, 0))} new MRR`,
       help: 'Workspaces that started a paid plan in the last 30 days. ListaCRM has no free trial, so every new workspace pays from day one and is already in MRR.' },
-    { id: 'risk', label: 'Revenue at risk', value: money(risk.reduce((x, s) => x + s.mrr, 0)), sub: `${risk.filter(s => s.status === 'Past due').length} past due · ${risk.filter(s => s.status === 'Grace period').length} in grace period`, tone: 'bad',
-      help: 'MRR of subscriptions whose last payment failed (Past due) or whose retries are exhausted (Grace period). It is lost if the payment is not recovered.' },
+    { id: 'risk', label: 'Revenue at risk', value: money(risk.reduce((x, s) => x + s.mrr, 0)), sub: `${risk.filter(s => s.nextRetry).length} retrying · ${risk.filter(s => !s.nextRetry).length} retries done`, tone: 'bad',
+      help: 'MRR of subscriptions in their grace period: a payment failed and retries are running or done. It is lost if the payment is not recovered before the grace period ends.' },
     { id: 'ending', label: 'Scheduled to end', value: money(ending.reduce((x, s) => x + s.mrr, 0) + down.reduce((x, s) => x - s.scheduled.delta, 0)), sub: `${plural(ending.length, 'cancellation')} · ${down.filter(s => s.scheduled.kind === 'downgrade').length} downgrades · ${down.filter(s => s.scheduled.kind === 'seats').length} seat cuts`, tone: 'warn',
       help: 'MRR that will stop at the period end: scheduled cancellations, plus the MRR difference of scheduled downgrades and seat reductions. Customers keep access until then.' },
     { id: 'seats', label: 'Seat utilization', value: pct(seatsUsed, seatsPaid) + '%', sub: `${seatsUsed.toLocaleString()} of ${seatsPaid.toLocaleString()} paid seats in use`,
@@ -164,8 +164,9 @@ const COMING_KINDS = [['all', 'All'], ['payment', 'Payment issues'], ['cancel', 
 const COMING_TIP = 'Every paid subscription with something still to happen: failed payments waiting for a retry, grace periods that end in a suspension, and scheduled cancellations, downgrades and seat cuts. The counts match the Revenue at risk and Scheduled to end KPIs. Contact the workspace outside the Backoffice.'
 const IMPACT_TIP = 'MRR lost if nothing changes: the full MRR for failed payments, grace periods and cancellations; the MRR difference for downgrades and seat cuts.'
 const coming = computed(() => paid.value.flatMap(s => {
-  if (s.status === 'Past due') return [{ s, kind: 'payment', at: s.nextRetry, tone: 'bad', label: 'Payment failed', detail: `Retry ${s.attempt + 1} of 4`, impact: s.mrr, due: 'Next retry' }]
-  if (s.status === 'Grace period') return [{ s, kind: 'payment', at: s.endsAt, tone: 'bad', label: 'Grace period', detail: 'All retries failed · suspended on the due date', impact: s.mrr, due: 'Suspended' }]
+  if (s.status === 'Grace period') return [s.nextRetry
+    ? { s, kind: 'payment', at: s.nextRetry, tone: 'bad', label: 'Grace period', detail: `Retry ${s.attempt + 1} of 4 · suspended ${fmtDate(s.endsAt)} if it fails`, impact: s.mrr, due: 'Next retry' }
+    : { s, kind: 'payment', at: s.endsAt, tone: 'bad', label: 'Grace period', detail: 'All retries failed · suspended on the due date', impact: s.mrr, due: 'Suspended' }]
   if (s.status === 'Cancelling') return [{ s, kind: 'cancel', at: s.endsAt, tone: 'purple', label: 'Cancellation', detail: `${s.plan} ends · Reason: ${s.reason}`, impact: s.mrr, due: 'Ends' }]
   if (s.scheduled?.kind === 'downgrade') return [{ s, kind: 'down', at: s.scheduled.at, tone: 'warn', label: 'Downgrade', detail: `${s.plan} → ${s.scheduled.to}`, impact: -s.scheduled.delta, due: 'Changes' }]
   if (s.scheduled?.kind === 'seats') return [{ s, kind: 'seats', at: s.scheduled.at, tone: 'warn', label: 'Seat cut', detail: `${s.scheduled.from} → ${s.scheduled.to} seats`, impact: -s.scheduled.delta, due: 'Changes' }]
@@ -213,8 +214,7 @@ const onKey = e => { if (e.key === 'Escape' && active.value) closeSub() }
 onMounted(() => document.addEventListener('keydown', onKey))
 onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
 const banner = s => {
-  if (s.status === 'Past due') return `Payment failed. Retry ${s.attempt + 1} of 4 runs on ${fmtDate(s.nextRetry)}. Follow up with the owner to update the card.`
-  if (s.status === 'Grace period') return `All retries failed. The workspace is suspended on ${fmtDate(s.endsAt)} unless payment is recovered.`
+  if (s.status === 'Grace period') return s.nextRetry ? `Payment failed, so the workspace is in its grace period. Retry ${s.attempt + 1} of 4 runs on ${fmtDate(s.nextRetry)}; it is suspended on ${fmtDate(s.endsAt)} unless payment is recovered.` : `All retries failed. The workspace is suspended on ${fmtDate(s.endsAt)} unless payment is recovered.`
   if (s.status === 'Cancelling') return `Cancellation scheduled for ${fmtDate(s.endsAt)} (${s.reason}). Follow up before the period ends.`
   if (s.scheduled?.kind === 'downgrade') return `Downgrade to ${s.scheduled.to} scheduled for ${fmtDate(s.scheduled.at)}.`
   if (s.scheduled?.kind === 'seats') return `Seats drop from ${s.scheduled.from} to ${s.scheduled.to} on ${fmtDate(s.scheduled.at)}.`
@@ -421,7 +421,7 @@ const listPrice = s => { const p = planById(s.plan); return s.interval === 'Annu
               <th class="bo-num"><span class="bo-thtip">MRR <InfoTip text="Monthly recurring revenue from this subscription: plan, extra seats and add-ons. Annual plans are divided by 12. Cancelled subscriptions show $0." label="About MRR" /></span></th>
               <th><span class="bo-thtip">Seats <InfoTip :text="`Members using a seat ÷ paid seats (included + extra).\n${SEAT_TIP}`" label="About the seats column" /></span></th>
               <th>Add-ons</th>
-              <th><span class="bo-thtip">Renews <InfoTip text="Next renewal date. For Cancelling, the date access ends; for Past due and Grace period, the renewal that failed." label="About the renews column" /></span></th>
+              <th><span class="bo-thtip">Renews <InfoTip text="Next renewal date. For Cancelling, the date access ends; for Grace period, the renewal that failed." label="About the renews column" /></span></th>
               <th><span class="bo-thtip">Last active <InfoTip text="Last time any member of the workspace used ListaCRM." label="About last active" align="right" /></span></th>
             </tr>
           </thead>

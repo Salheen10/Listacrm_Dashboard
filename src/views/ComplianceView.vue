@@ -8,7 +8,8 @@ import { useCustomersStore } from '../store/customers'
 import { fmtDate, fmtDateTime } from '../utils/format'
 import InfoTip from '../components/InfoTip.vue'
 import BoDialog from '../components/BoDialog.vue'
-import { STATUSES, FLOW, CLOSED, statusOf, isOpen, isPaid, siteState, daysSince, TODAY } from '../data/idx'
+import { downloadMlsGridCsv } from '../data/mlsGrid'
+import { STATUSES, FLOW, CLOSED, ACKNOWLEDGEMENTS, statusOf, isOpen, isPaid, siteState, daysSince, TODAY } from '../data/idx'
 
 const idx = useIdxStore()
 const cs = useCustomersStore()
@@ -34,7 +35,7 @@ const kpis = computed(() => {
 })
 
 /* ---------- Queue ---------- */
-const VIEWS = [['open', 'Open', 'Requests that are not Published, Rejected or Revoked.'], ['live', 'Published', 'IDX compliant and paid.'], ['closed', 'Rejected and revoked', 'Closed requests.'], ['all', 'All', 'Every request.']]
+const VIEWS = [['all', 'All', 'Every request.'], ['open', 'Open', 'Requests that are not Published, Rejected or Revoked.'], ['live', 'Published', 'IDX compliant and paid.'], ['closed', 'Rejected and revoked', 'Closed requests.']]
 const view = ref(VIEWS.some(v => v[0] === route.query.view) ? route.query.view : 'open')
 watch(view, v => router.replace({ query: { ...route.query, view: v } }))
 const inView = (r, v) => (v === 'open' ? isOpen(r) : v === 'live' ? isPaid(r) : v === 'closed' ? CLOSED.includes(r.status) : true)
@@ -87,13 +88,51 @@ const cur = computed(() => active.value && idx.byId(active.value))
 const onKey = e => { if (e.key === 'Escape' && active.value && !dlg.value) closeReq() }
 onMounted(() => { document.addEventListener('keydown', onKey); if (route.query.id) { const r = idx.byId('#' + String(route.query.id).replace('#', '')); if (r) openReq(r, route.query.panel === 'log' ? 'log' : 'details') } })
 onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
-const stepState = (r, s) => {
-  const i = FLOW.indexOf(s), at = FLOW.indexOf(r.status)
-  if (at < 0) return r.history.some(h => h.to === s) ? 'done' : 'todo'
-  return i < at ? 'done' : i === at ? 'now' : 'todo'
-}
+// The automatic line the live log writes under each entry, then the note Ops typed
+const histLine = (r, h) => h.kind === 'submitted' ? `IDX request ${r.id} filed by ${h.by} for ${r.domain}.` : `IDX request ${r.id} for ${r.domain} moved from ${h.from} to ${h.to}.`
 const histTitle = h => h.kind === 'submitted' ? 'IDX request submitted' : h.kind === 'rejected' ? 'IDX request rejected' : h.kind === 'undo' ? 'Change undone' : 'IDX request status changed'
 const histTone = h => h.kind === 'rejected' ? 'bad' : h.to === 'Published' ? 'ok' : h.kind === 'undo' ? 'warn' : 'info'
+// The request panel shows the submitted form exactly as the live Backoffice does. Rows marked copy are the values
+// Ops type into the MLS Grid license request, so each has its own copy button.
+const dt = v => (v ? fmtDateTime(v) : '—')
+const formSections = r => {
+  const { agent: a, broker: b, license: l, publish: p } = r.form
+  return [
+    { id: 'license', title: 'License health', rows: [
+      ['Detailed status', r.status], ['Status ID', l.statusId, true], ['Last verified', dt(l.lastVerified)], ['Stale since', l.staleSince ? dt(l.staleSince) : 'Up to date'],
+      ['Flagged at', l.flaggedAt ? dt(l.flaggedAt) : 'Not flagged'], ['Last synced', dt(l.lastSynced)], ['Admin approved', dt(l.adminApproved)],
+      ['Requested for', l.requestedFor], ['Submitted', fmtDate(r.submitted)], ['License ID', l.licenseId ?? '—', true]] },
+    { id: 'agent', title: 'Agent information', rows: [
+      ['Agent name', a.name, false, true], ['Agent email', a.email, false, true], ['Agent MLS member ID', a.mlsId, true, true], ['Agent phone', a.phone, true],
+      ['Country', a.country], ['State', a.state], ['MLS association', a.association], ['Contact for corrections', a.corrections]] },
+    { id: 'broker', title: 'Broker information', rows: [
+      ['Broker name', b.name, false, true], ['Broker email', b.email, false, true], ['Broker phone', b.phone, true], ['Brokerage', b.brokerage, false, true],
+      ['Broker Stellar participant ID', b.participantId, true, true], ['Brokerage office address', b.address], ['Country', b.country]] },
+    { id: 'publish', title: 'Publish readiness', rows: [
+      ['Domain', r.domain, false, true], ['DNS verified', dt(p.dnsVerified)], ['SSL issued', dt(p.sslIssued)]] }
+  ]
+}
+const copied = ref('')
+let ct
+const copyValue = async (label, value) => {
+  try { await navigator.clipboard.writeText(String(value)); copied.value = label; clearTimeout(ct); ct = setTimeout(() => (copied.value = ''), 1500) }
+  catch { flash('Could not copy', 'Your browser blocked the clipboard. Select the text and copy it instead.') }
+}
+const csvDone = n => flash('CSV downloaded', `${n} ${n === 1 ? 'request' : 'requests'} in the MLS Grid upload format.`)
+// Export for MLS Grid: the CSV downloads right away, like the other Backoffice exports
+const exportCsv = list => { downloadMlsGridCsv(list); csvDone(list.length) }
+const exportOne = r => exportCsv([r])
+
+/* ---------- Select requests for the MLS Grid CSV ---------- */
+const selected = ref([])
+const selSet = computed(() => new Set(selected.value))
+const pageAll = computed(() => paged.value.length > 0 && paged.value.every(r => selSet.value.has(r.id)))
+const pageSome = computed(() => paged.value.some(r => selSet.value.has(r.id)) && !pageAll.value)
+const togglePage = () => { const ids = paged.value.map(r => r.id); selected.value = pageAll.value ? selected.value.filter(id => !ids.includes(id)) : [...new Set([...selected.value, ...ids])] }
+const toggleSel = id => { selected.value = selSet.value.has(id) ? selected.value.filter(x => x !== id) : [...selected.value, id] }
+const clearSelection = () => { selected.value = [] }
+const hiddenSelected = computed(() => selected.value.filter(id => !filtered.value.some(r => r.id === id)).length)
+const exportSelected = () => exportCsv(selected.value.map(id => idx.byId(id)).filter(Boolean))
 const openWs = r => router.push({ name: 'customers-workspace', params: { id: r.wsId }, query: { tab: 'websites' } })
 
 /* ---------- Change state / Reject ---------- */
@@ -144,9 +183,11 @@ const runUndo = () => { toast.value?.undo?.(); toast.value = null }
 
     <section id="idx-queue" class="bo-card" aria-labelledby="idx-q-h">
       <div class="bo-pad bo-stack" style="padding-bottom: 14px">
-        <div>
-          <h2 id="idx-q-h" class="bo-h2">Request queue <span class="bo-hint" style="font-weight: 400">· {{ filtered.length }} of {{ inViewList.length }}</span></h2>
-          <div class="bo-hint">{{ VIEWS.find(v => v[0] === view)[2] }} Select a row to open the request.</div>
+        <div class="bo-between">
+          <div>
+            <h2 id="idx-q-h" class="bo-h2">Request queue <span class="bo-hint" style="font-weight: 400">· {{ filtered.length }} of {{ inViewList.length }}</span></h2>
+            <div class="bo-hint">{{ VIEWS.find(v => v[0] === view)[2] }} Select a row to open the request, or tick requests to export them for MLS Grid.</div>
+          </div>
         </div>
         <div class="bo-segs compact" role="tablist" aria-label="Queue views">
           <button v-for="v in VIEWS" :key="v[0]" class="bo-seg" :class="{ on: view === v[0] }" role="tab" :aria-selected="view === v[0]" @click="view = v[0]">
@@ -188,12 +229,20 @@ const runUndo = () => { toast.value?.undo?.(); toast.value = null }
             <button class="bo-btn" :disabled="!hasFilters" @click="clearFilters">Clear filters</button>
           </div>
         </div>
+        <div v-if="selected.length" class="bo-bulk" role="region" aria-label="Selected requests">
+          <strong>{{ selected.length }} selected</strong>
+          <span v-if="hiddenSelected" style="color: #c3cde0; font-size: 13px">({{ hiddenSelected }} hidden by filters)</span>
+          <span style="flex: 1"></span>
+          <button class="bo-btn" title="Download the selected requests as a CSV in MLS Grid's bulk upload format" @click="exportSelected">Export for MLS Grid</button>
+          <button class="bo-btn" @click="clearSelection">Clear</button>
+        </div>
       </div>
 
       <div class="bo-tablewrap">
         <table class="bo-table roomy dense">
           <thead>
             <tr>
+              <th class="cb"><input type="checkbox" class="bo-cb" :checked="pageAll" :indeterminate.prop="pageSome" :disabled="!paged.length" aria-label="Select all requests on this page" @change="togglePage" /></th>
               <th>Request</th>
               <th :aria-sort="ariaSort('ws')"><button class="bo-sortbtn" @click="headSort('ws')">Workspace<span aria-hidden="true">{{ sort === 'ws' ? ' ↑' : '' }}</span></button></th>
               <th>Website</th>
@@ -205,7 +254,8 @@ const runUndo = () => { toast.value?.undo?.(); toast.value = null }
             </tr>
           </thead>
           <tbody>
-            <tr v-for="r in paged" :key="r.id" class="click" tabindex="0" :aria-label="`Open request ${r.id} for ${r.workspace}`" @click="openReq(r)" @keydown.enter.self="openReq(r)">
+            <tr v-for="r in paged" :key="r.id" class="click" :class="{ sel: selSet.has(r.id) }" tabindex="0" :aria-label="`Open request ${r.id} for ${r.workspace}`" @click="openReq(r)" @keydown.enter.self="openReq(r)">
+              <td class="cb" @click.stop><input type="checkbox" class="bo-cb" :checked="selSet.has(r.id)" :aria-label="`Select request ${r.id}`" @change="toggleSel(r.id)" /></td>
               <td class="nowrap" style="font-weight: 600">{{ r.id }}</td>
               <td style="min-width: 180px">
                 <div style="font-weight: 600">{{ r.workspace }}</div>
@@ -263,22 +313,20 @@ const runUndo = () => { toast.value?.undo?.(); toast.value = null }
       <div class="bo-scrim" @click="closeReq"></div>
       <aside class="bo-drawer" role="dialog" aria-modal="true" :aria-label="`IDX request ${cur.id}`">
         <div class="bo-drawer-head">
-          <div class="bo-between" style="align-items: center">
-            <div class="bo-rowflex" style="gap: 10px">
-              <h2 class="bo-h2" style="margin: 0">IDX request {{ cur.id }}</h2>
-              <span class="bo-pill" :class="statusOf(cur.status).tone">{{ cur.status }}</span>
+          <div class="bo-between" style="align-items: flex-start">
+            <div style="min-width: 0">
+              <h2 class="bo-h2" style="margin: 0">{{ cur.requester }}</h2>
+              <div class="bo-hint">{{ cur.workspace }} · {{ cur.domain }}</div>
             </div>
             <button ref="closeBtn" class="bo-iconbtn" aria-label="Close request" @click="closeReq">
               <svg class="bo-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
             </button>
           </div>
-          <div>
-            <div style="font-weight: 600">{{ cur.domain }}</div>
-            <div class="bo-hint">{{ cur.workspace }} · {{ cur.requester }} · {{ cur.email }}</div>
-          </div>
-          <div class="bo-rowflex" style="gap: 8px">
-            <button class="bo-btn pri" @click="openChange(cur)">Change state</button>
-            <button class="bo-btn danger" :disabled="cur.status === 'Rejected'" @click="openReject(cur)">Reject request</button>
+          <div class="bo-rowflex" style="gap: 6px">
+            <span class="bo-pill" :class="statusOf(cur.status).tone">{{ cur.status }}</span>
+            <span class="bo-pill neutral">{{ cur.type }}</span>
+            <span class="bo-pill info">{{ cur.product }}</span>
+            <span v-if="cur.agreement" class="bo-pill neutral">{{ cur.agreement }}</span>
           </div>
           <div class="bo-tabs" role="tablist" aria-label="Request sections" style="margin-bottom: -1px">
             <button class="bo-tab" :class="{ on: panelTab === 'details' }" role="tab" :aria-selected="panelTab === 'details'" @click="panelTab = 'details'">Details</button>
@@ -287,32 +335,26 @@ const runUndo = () => { toast.value?.undo?.(); toast.value = null }
         </div>
         <div class="bo-drawer-body">
           <template v-if="panelTab === 'details'">
-            <section class="bo-card bo-pad">
-              <h3 class="bo-h2" style="font-size: 15px; margin-bottom: 10px">Progress</h3>
-              <ol class="bo-vsteps">
-                <li v-for="s in FLOW" :key="s" :class="stepState(cur, s)">
-                  <span class="dot" aria-hidden="true"></span>
-                  <span>{{ s }}</span>
-                  <span class="bo-sr">{{ stepState(cur, s) === 'done' ? '(done)' : stepState(cur, s) === 'now' ? '(current)' : '' }}</span>
-                </li>
-              </ol>
-              <div v-if="!FLOW.includes(cur.status)" class="bo-hint" style="margin-top: 8px">Now {{ cur.status }}: {{ statusOf(cur.status).help }}</div>
+            <section v-for="sec in formSections(cur)" :key="sec.id" class="bo-card bo-pad" :aria-labelledby="`idx-sec-${sec.id}`">
+              <h3 :id="`idx-sec-${sec.id}`" class="bo-h2" style="font-size: 15px; margin-bottom: 6px">{{ sec.title }}</h3>
+              <div v-for="[k, v, mono, copy] in sec.rows" :key="k" class="bo-kv">
+                <span>{{ k }}</span>
+                <span v-if="copy && v" class="bo-copyval">
+                  <span :class="{ 'bo-mono': mono }">{{ v }}</span>
+                  <button class="bo-copybtn" :class="{ done: copied === k }" :aria-label="copied === k ? `${k} copied` : `Copy ${k}`" :title="copied === k ? 'Copied' : `Copy ${k}`" @click="copyValue(k, v)">
+                    <svg v-if="copied === k" class="bo-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10" /></svg>
+                    <svg v-else class="bo-ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V6a2 2 0 0 1 2-2h9" /></svg>
+                  </button>
+                </span>
+                <span v-else :class="{ 'bo-mono': mono }">{{ v }}</span>
+              </div>
             </section>
-            <section class="bo-card bo-pad">
-              <h3 class="bo-h2" style="font-size: 15px; margin-bottom: 6px">Request</h3>
-              <div class="bo-kv"><span>Workspace</span><span><button class="bo-link" @click="openWs(cur)">{{ cur.workspace }}</button> <span class="bo-hint" style="font-weight: 400">· {{ cur.plan }}</span></span></div>
-              <div class="bo-kv"><span>Requested by</span><span>{{ cur.requester }} <span class="bo-hint" style="font-weight: 400">· {{ cur.email }}</span></span></div>
-              <div class="bo-kv"><span>Sponsoring broker</span><span>{{ cur.brokerage }}</span></div>
-              <div class="bo-kv"><span>Website</span><span>{{ cur.type }} · {{ cur.product }} · {{ cur.microsite.template }} template</span></div>
-              <div class="bo-kv"><span>MLS</span><span>{{ cur.mls }}<template v-if="cur.agreement"> · {{ cur.agreement }}</template></span></div>
-              <div class="bo-kv"><span>Submitted</span><span>{{ fmtDateTime(cur.history[0].at) }}</span></div>
-              <div class="bo-kv"><span>Last change</span><span>{{ fmtDateTime(cur.updated) }} <span class="bo-hint" style="font-weight: 400">· {{ lastEntry(cur).by }}</span></span></div>
-            </section>
-            <section class="bo-card bo-pad">
-              <h3 class="bo-h2 bo-thtip" style="font-size: 15px; margin-bottom: 6px">Microsite <InfoTip text="Published only when the IDX request is IDX compliant and paid, and the domain's DNS and SSL are verified. The agent publishes it from Site Builder." label="About microsite publishing" /></h3>
-              <div class="bo-kv"><span>Paid</span><span>{{ isPaid(cur) ? 'Yes' : 'No' }}</span></div>
-              <div class="bo-kv"><span>Domain</span><span>{{ cur.domain }} <span class="bo-hint" style="font-weight: 400">· {{ cur.customDomain ? cur.microsite.domainState : 'Assigned by ListaCRM' }}</span></span></div>
-              <div class="bo-kv"><span>Microsite</span><span><span class="bo-pill" :class="site(cur).tone">{{ site(cur).label }}</span> <span class="bo-hint" style="font-weight: 400">{{ site(cur).why }}</span></span></div>
+            <div class="bo-sr" aria-live="polite">{{ copied ? `${copied} copied` : '' }}</div>
+            <section class="bo-card bo-pad" aria-labelledby="idx-sec-ack">
+              <h3 id="idx-sec-ack" class="bo-h2" style="font-size: 15px; margin-bottom: 8px">Acknowledgements</h3>
+              <ul class="bo-acks">
+                <li v-for="t in ACKNOWLEDGEMENTS" :key="t"><svg class="bo-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10" /></svg>{{ t }}</li>
+              </ul>
             </section>
           </template>
 
@@ -327,12 +369,20 @@ const runUndo = () => { toast.value?.undo?.(); toast.value = null }
                     <template v-if="h.from"><span class="bo-pill" :class="statusOf(h.from).tone">{{ h.from }}</span><span aria-label="to">→</span></template>
                     <span class="bo-pill" :class="statusOf(h.to).tone">{{ h.to }}</span>
                   </span>
-                  <span v-if="h.note" style="display: block">{{ h.kind === 'rejected' ? 'Reason: ' : '' }}{{ h.note }}</span>
+                  <span class="bo-hint" style="display: block">{{ histLine(cur, h) }}</span>
+                  <span v-if="h.note" class="bo-lognote"><strong>{{ h.kind === 'rejected' ? 'Reason' : 'Note' }}</strong>{{ h.note }}</span>
                   <span class="bo-hint" style="display: block">Changed by {{ h.by }} · {{ fmtDateTime(h.at) }}</span>
                 </span>
               </div>
             </div>
           </section>
+        </div>
+        <div class="bo-drawer-foot">
+          <span class="bo-hint">Updated {{ fmtDateTime(cur.updated) }}</span>
+          <div class="bo-rowflex" style="gap: 8px">
+            <button class="bo-btn" title="Download this request as a CSV in MLS Grid's bulk upload format" @click="exportOne(cur)">Export CSV</button>
+            <button class="bo-btn pri" @click="openWs(cur)">View customer</button>
+          </div>
         </div>
       </aside>
     </template>

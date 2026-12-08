@@ -3,14 +3,14 @@
 // plan, billing interval, seats (included and extra) and add-ons. Amounts are integer cents.
 // KPIs and MRR charts come from the Executive Overview snapshot so both pages reconcile.
 import { PLANS, ADDONS, planById, addonById } from './catalog'
+import { SUBSCRIPTIONS } from './subscriptions'
 
 export const TODAY = '2026-10-07'
 
 export const INVOICE_STATUSES = [
   { id: 'Paid', tone: 'ok', help: 'Payment succeeded. The invoice is settled.' },
   { id: 'Open', tone: 'info', help: 'Finalized and not yet charged. The card on file is charged on the due date.' },
-  { id: 'Past due', tone: 'warn', help: 'The due date has passed and payment has not succeeded. Automatic retries (dunning) are still running.' },
-  { id: 'Failed', tone: 'bad', help: 'All payment retries failed. Dunning is exhausted and the subscription was canceled or suspended.' },
+  { id: 'Failed', tone: 'bad', help: 'The card charge failed. The workspace is in its grace period while retries run; if none succeeds, it is suspended or cancelled.' },
   { id: 'Void', tone: '', help: 'Canceled before payment. A void invoice is not owed and is excluded from revenue.' }
 ]
 export const statusTone = s => (INVOICE_STATUSES.find(x => x.id === s) || {}).tone || ''
@@ -27,36 +27,6 @@ export const typeHelp = t => (INVOICE_TYPES.find(x => x.id === t) || {}).help ||
 
 const SEAT = addonById('Extra Seat')
 
-// Workspace directory: [name, plan, interval, seats, add-ons {id: qty}, admin, email, card, anchor day, first month, net terms days]
-// ListaCRM takes payment cards only, so every invoice is charged automatically on its issue date (net terms 0).
-// first month is the 0-based month the subscription started (6 = Jul 2026); months before it have no invoices.
-const WS = {
-  'WS-10008': ['Lighthouse Realty', 'Starter', 'MONTHLY', 1, { 'Extra Microsite': 1 }, 'Nour Fathy', 'nour.fathy@lighthouse-realty.example', 'Visa •• 4242', 5, 9, 0],
-  'WS-10009': ['Cedar Homes', 'Starter', 'ANNUAL', 1, { 'IDX Core': 1 }, 'Amr Samir', 'amr.samir@cedar-homes.example', 'Mastercard •• 5100', 22, 6, 0],
-  'WS-10011': ['Sahara Estates', 'Starter', 'MONTHLY', 1, {}, 'Rana Hany', 'rana.hany@sahara-estates.example', 'Visa •• 0341', 12, 6, 0],
-  'WS-10012': ['Coral Bay Realty', 'Starter', 'MONTHLY', 1, { 'IDX Core': 1 }, 'Hany Lotfy', 'hany.lotfy@coralbay-realty.example', 'Visa •• 7781', 2, 6, 0],
-  'WS-20001': ['Green Valley Homes', 'Growth', 'MONTHLY', 5, { 'IDX Core': 1 }, 'Omar Farouk', 'omar.farouk@greenvalley-homes.example', 'Visa •• 1881', 4, 9, 0],
-  'WS-20002': ['Elite HomeTeam', 'Growth', 'ANNUAL', 3, { 'IDX Pro': 1, 'Extra Microsite': 1 }, 'Sara Mansour', 'sara.mansour@elite-hometeam.example', 'Amex •• 3005', 14, 6, 0],
-  'WS-20003': ['Trust Brokers', 'Growth', 'MONTHLY', 4, {}, 'Mona Adel', 'mona.adel@trust-brokers.example', 'Visa •• 6620', 8, 6, 0],
-  'WS-20009': ['Capital Brokers', 'Brokerage', 'MONTHLY', 6, { 'IDX Pro': 1 }, 'Tarek Salem', 'tarek.salem@capital-brokers.example', 'Mastercard •• 9014', 18, 6, 0],
-  'WS-20013': ['Amber Properties', 'Growth', 'MONTHLY', 3, { 'Extra Microsite': 2 }, 'Youssef Karim', 'youssef.karim@amber-properties.example', 'Visa •• 2290', 6, 6, 0],
-  'WS-20021': ['Skyline Realty', 'Growth', 'MONTHLY', 4, { 'IDX Core': 1 }, 'Laila Gamal', 'laila.gamal@skyline-realty.example', 'Visa •• 0019', 3, 6, 0],
-  'WS-30003': ['Summit Brokers', 'Brokerage', 'MONTHLY', 12, { 'IDX Pro': 1, 'Extra Microsite': 2 }, 'Khaled Nabil', 'khaled.nabil@summit-brokers.example', 'Amex •• 1007', 9, 6, 0],
-  'WS-30007': ['Crown Realty', 'Brokerage', 'ANNUAL', 8, { 'IDX Core': 1 }, 'Dina Aziz', 'dina.aziz@crown-realty.example', 'Visa •• 5566', 27, 8, 0],
-  'WS-30009': ['Vista Properties', 'Brokerage', 'MONTHLY', 5, { 'IDX Pro': 1 }, 'Salma Reda', 'salma.reda@vista-properties.example', 'Visa •• 4410', 15, 6, 0],
-  'WS-40001': ['Pearl Real Estate', 'Enterprise', 'ANNUAL', 40, { 'IDX Pro': 1, 'Extra Microsite': 10 }, 'Hossam Wahba', 'hossam.wahba@pearl-realestate.example', 'Amex •• 2002', 15, 6, 0],
-  'WS-40002': ['Nile Crest Group', 'Enterprise', 'MONTHLY', 25, { 'IDX Pro': 1, 'Extra Microsite': 4 }, 'Mai Sherif', 'mai.sherif@nilecrest-group.example', 'Mastercard •• 7730', 1, 6, 0]
-}
-
-export const WORKSPACE_LIST = Object.entries(WS).map(([id, w]) => ({ id, name: w[0], plan: w[1] }))
-
-const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-const iso = (y, m, d) => `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`
-const addDays = (s, n) => {
-  const t = new Date(Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10) + n))
-  return t.toISOString().slice(0, 10)
-}
-const short = s => `${MON[+s.slice(5, 7) - 1]} ${+s.slice(8, 10)}, ${s.slice(0, 4)}`
 const hash = s => {
   let h = 2166136261
   for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619)
@@ -83,9 +53,12 @@ function make(wsId, issued, type, lines, extra = {}) {
   const plan = extra.plan || w[1], interval = extra.interval || w[2], seats = extra.seats || w[3], addons = extra.addons || w[4]
   lines.forEach(l => { l.amount = l.qty * l.unit })
   const subtotal = lines.reduce((x, l) => x + l.amount, 0)
-  const discount = extra.promo ? { code: extra.promo.code, amount: Math.round(subtotal * extra.promo.pct / 100) } : null
+  // A promo discounts one invoice line (the base plan line, or the add-on line), never the whole invoice
+  const pl = extra.promo && lines[extra.promo.line || 0]
+  const off = !pl ? 0 : extra.promo.full ? pl.amount : extra.promo.pct ? Math.round(pl.amount * extra.promo.pct / 100) : Math.min(pl.amount, cents(extra.promo.off))
+  const discount = pl ? { code: extra.promo.code, amount: off, line: pl.desc } : null
   const total = subtotal - (discount ? discount.amount : 0)
-  const net = w[10]
+  const net = w[9]
   const due = addDays(issued, net)
   const id = `INV-${issued.replace(/-/g, '')}-${hash(wsId + issued + type)}`
   const p = planById(plan)
@@ -99,71 +72,179 @@ function make(wsId, issued, type, lines, extra = {}) {
   }
 }
 
+// Workspace directory. Financials does not invent its own workspaces: every billing story below is tied to a real
+// workspace from Customers/Subscriptions (same ID, name, owner, plan, interval, seats and add-ons), picked by what
+// the story needs. Dates come from that workspace's own start and renewal dates, so Workspace 360 › Billing,
+// Financials and Promo Codes show the same invoices.
+// ListaCRM takes payment cards only, so every invoice is charged automatically on its issue date.
+const OLD = ['2000-01-01', '2026-06-30'] // started before July 2026: invoices are renewals
+const ROLES = [
+  // [story, plan, interval, add-on ids (sorted, joined with +), status, started between, card]. null = any.
+  // Promo stories need a workspace that started inside the code's validity window.
+  ['welcome', 'Starter', 'Monthly', 'Extra Microsite', 'Active', ['2026-08-01', '2026-10-07'], 'Visa •• 4242'],
+  ['starter-annual', 'Starter', 'Annual', 'IDX Core', 'Active', OLD, 'Mastercard •• 5100'],
+  ['churned', null, 'Monthly', null, 'Cancelled', OLD, 'Visa •• 0341'],
+  ['starter-idx', 'Starter', 'Monthly', 'IDX Core', 'Active', OLD, 'Visa •• 7781'],
+  ['autumn-growth', 'Growth', 'Monthly', 'IDX Core', 'Active', ['2026-09-01', '2026-10-07'], 'Visa •• 1881'],
+  ['growth-annual', 'Growth', 'Annual', 'Extra Microsite+IDX Pro', 'Active', null, 'Amex •• 3005'],
+  ['idx-added', 'Growth', 'Monthly', 'IDX Core', 'Active', OLD, 'Visa •• 6620'],
+  ['upgrade', 'Brokerage', 'Monthly', 'IDX Pro', 'Active', OLD, 'Mastercard •• 9014'],
+  ['idx-added-2', 'Growth', 'Monthly', 'Extra Microsite+IDX Core', 'Active', null, 'Visa •• 2290'],
+  ['past-due', 'Growth', 'Monthly', null, 'Grace period', OLD, 'Visa •• 0019'],
+  ['seats-added', 'Brokerage', 'Monthly', 'Extra Microsite+IDX Pro', 'Active', OLD, 'Amex •• 1007'],
+  ['autumn-broker', 'Brokerage', null, null, 'Active', ['2026-09-01', '2026-10-07'], 'Visa •• 5566'],
+  ['broker10', 'Brokerage', null, null, 'Active', ['2026-07-01', '2026-09-11'], 'Visa •• 4410'],
+  ['enterprise-idx', 'Enterprise', 'Annual', 'IDX Pro', 'Active', OLD, 'Amex •• 2002'],
+  ['enterprise', 'Enterprise', 'Annual', '', 'Active', OLD, 'Mastercard •• 7730']
+]
+const addonSig = s => s.addons.map(a => a.id).sort().join('+')
+const taken = new Set()
+const fits = (s, [, plan, interval, addons, status, since], strict) => !taken.has(s.id) && s.status === status &&
+  (!interval || s.interval === interval) && (!plan || s.plan === plan) && (addons === null || !strict || addonSig(s) === addons) &&
+  (status !== 'Cancelled' || (s.reason === 'Non-payment' && s.endsAt >= '2026-08-01')) && (!since || (s.since >= since[0] && s.since <= since[1]))
+
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const addDays = (s, n) => new Date(Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10) + n)).toISOString().slice(0, 10)
+// Same day n months later (clamped to the month's last day)
+const addMonths = (s, n) => {
+  const y = +s.slice(0, 4), m = +s.slice(5, 7) - 1 + n, d = +s.slice(8, 10)
+  return new Date(Date.UTC(y, m, Math.min(d, new Date(Date.UTC(y, m + 1, 0)).getUTCDate()))).toISOString().slice(0, 10)
+}
+const short = s => `${MON[+s.slice(5, 7) - 1]} ${+s.slice(8, 10)}, ${s.slice(0, 4)}`
+const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000)
+const FROM = '2026-07-01' // Financials shows invoices from July 2026
+
+// Issue dates of a workspace's subscription invoices, oldest first, from its own start and renewal dates
+function billingDates(s) {
+  const step = s.interval === 'Annual' ? 12 : 1
+  // New since July: billed from the start date, then every 30 days (or 365), the same renewal dates as Subscriptions
+  if (s.since >= FROM && s.status !== 'Cancelled') { const out = []; for (let d = s.since; d <= TODAY; d = addDays(d, step === 12 ? 365 : 30)) out.push(d); return out }
+  let last
+  if (s.status === 'Cancelled') { last = s.since; while (addMonths(last, step) < s.endsAt) last = addMonths(last, step) }
+  else last = s.status === 'Grace period' ? s.renews : addMonths(s.renews, -step)
+  const out = []
+  if (last < s.since) last = s.since
+  for (let d = last; d >= s.since && (d >= FROM || !out.length); d = addMonths(d, -step)) out.unshift(d)
+  return out
+}
+
+// Each story gets the first workspace that matches exactly, otherwise one with the same plan, interval and status
+const STORY = {}
+for (const role of ROLES) {
+  const s = SUBSCRIPTIONS.find(x => fits(x, role, true)) || SUBSCRIPTIONS.find(x => fits(x, role, false))
+  if (!s) continue
+  taken.add(s.id)
+  STORY[role[0]] = { s, card: role[6], dates: billingDates(s) }
+}
+const idOf = key => STORY[key]?.s.id
+// The workspace behind a story (Promo Codes uses this for its seeded examples)
+export const storyWs = key => (STORY[key] ? { id: STORY[key].s.id, name: STORY[key].s.name } : null)
+
+// directory: [name, plan, interval, seats, add-ons {id: qty}, admin, email, card, subscription, net terms days]
+const WS = Object.fromEntries(Object.values(STORY).map(({ s, card }) => {
+  const addons = {}
+  s.addons.forEach(a => (addons[a.id] = (addons[a.id] || 0) + 1))
+  return [s.id, [s.name, s.plan, s.interval.toUpperCase(), s.seats.paid, addons, s.owner, s.email, card, s, 0]]
+}))
+export const WORKSPACE_LIST = Object.entries(WS).map(([id, w]) => ({ id, name: w[0], plan: w[1] }))
+
+// Mid-period changes: when they happened (inside the workspace's own billing period) and what was billed before
+const lastOf = key => STORY[key]?.dates[STORY[key].dates.length - 1]
+const nthLast = (key, k) => STORY[key]?.dates[STORY[key].dates.length - 1 - k]
+const CHANGES = {}
+const change = (key, start, offset, before) => { if (idOf(key) && start) CHANGES[idOf(key)] = { at: addDays(start, offset), start, before } }
+const minus = (addons, id) => Object.fromEntries(Object.entries(addons).filter(([k]) => k !== id))
+change('upgrade', nthLast('upgrade', 1), 10, () => ({ plan: 'Growth' }))
+change('seats-added', nthLast('seats-added', 1), 12, w => ({ seats: Math.max(planById(w[1]).freeSeats, w[3] - 3) }))
+change('growth-annual', lastOf('growth-annual'), 7, w => ({ addons: minus(w[4], 'IDX Pro') }))
+change('idx-added', nthLast('idx-added', 1), 12, w => ({ addons: minus(w[4], 'IDX Core') }))
+change('idx-added-2', nthLast('idx-added-2', 2), 5, w => ({ addons: minus(w[4], 'IDX Core') }))
+
+// Promo codes used on invoices (same codes and invoices as Promo Codes). Plan promos discount the base plan line
+// of the workspace's first invoice.
+const PLAN_PROMOS = {
+  [idOf('autumn-growth')]: { code: 'AUTUMN26', pct: 20 },
+  [idOf('autumn-broker')]: { code: 'AUTUMN26', pct: 20 },
+  [idOf('broker10')]: { code: 'BROKER10', pct: 10 },
+  [idOf('welcome')]: { code: 'WELCOME100', full: true }
+}
+
 function build() {
   const list = []
   Object.entries(WS).forEach(([wsId, w]) => {
-    const [, plan, interval, seats, addons, , , , day, first] = w
-    if (interval === 'MONTHLY') {
-      for (let m = first; m <= 9; m++) {
-        const issued = iso(2026, m, day)
-        if (issued > TODAY) continue
-        if (wsId === 'WS-10011' && m === 9) continue // churned after failed September payment
-        const end = addDays(iso(2026, m + 1, day), -1)
-        const period = `${short(issued)} – ${short(end)}`
-        // Capital Brokers was on Growth until its September upgrade.
-        const snap = wsId === 'WS-20009' && m < 8 ? { plan: 'Growth', seats: 6 } : {}
-        const p = snap.plan || plan
-        const lines = subscriptionLines(p, interval, snap.seats || seats, addons, period)
-        const promo = wsId === 'WS-20001' && m === first ? { code: 'AUTUMN26', pct: 20 } : null
-        list.push(make(wsId, issued, m === first && first > 6 ? 'New subscription' : 'Renewal', lines, { ...snap, period, promo }))
-      }
-    } else {
-      const issued = iso(2026, first === 6 ? 7 : first, day) // annual renewals fall in Aug–Sep
-      const end = addDays(iso(2027, first === 6 ? 7 : first, day), -1)
+    const [, plan, interval, seats, addons, , , , s] = w
+    const step = interval === 'ANNUAL' ? 12 : 1
+    const ch = CHANGES[wsId]
+    billingDates(s).forEach((issued, n) => {
+      const end = addDays(addMonths(issued, step), -1)
       const period = `${short(issued)} – ${short(end)}`
-      list.push(make(wsId, issued, 'Renewal', subscriptionLines(plan, interval, seats, addons, period), { period }))
-    }
+      // Before a mid-period change the workspace was billed for what it had then
+      const snap = ch && issued < ch.at ? ch.before(w) : {}
+      const lines = subscriptionLines(snap.plan || plan, interval, snap.seats || seats, snap.addons || addons, period)
+      const isNew = n === 0 && issued === s.since
+      list.push(make(wsId, issued, isNew ? 'New subscription' : 'Renewal', lines, { ...snap, period, promo: isNew ? PLAN_PROMOS[wsId] || null : null }))
+    })
   })
 
-  // Mid-period changes
-  list.push(make('WS-20009', '2026-09-04', 'Plan change', [
-    { desc: 'Brokerage plan · prorated', detail: 'Upgrade from Growth · Sep 4 – Sep 17, 2026 (14 of 30 days)', qty: 1, unit: cents((399 - 179) * 14 / 30) },
-    { desc: 'Extra seats · credit', detail: '2 fewer extra seats on Brokerage (5 included) · 14 of 30 days', qty: 2, unit: -cents(35 * 14 / 30) }
-  ], { period: 'Sep 4 – Sep 17, 2026' }))
-  list.push(make('WS-30003', '2026-09-21', 'Extra seats', [
-    { desc: 'Extra seats · prorated', detail: '3 seats added · Sep 21 – Oct 8, 2026', qty: 3, unit: cents(35 * 18 / 30) }
-  ], { period: 'Sep 21 – Oct 8, 2026' }))
-  list.push(make('WS-20002', '2026-08-20', 'Add-on', [
-    { desc: 'IDX Pro · prorated', detail: 'Activated Aug 20 · annual term to Aug 13, 2027', qty: 1, unit: cents(349 * 10 * 358 / 365) }
-  ], { period: 'Aug 20, 2026 – Aug 13, 2027' }))
-  list.push(make('WS-30009', '2026-09-02', 'Add-on', [
-    { desc: 'IDX Core · prorated', detail: 'Activated Sep 2 · Sep 2 – Sep 14, 2026', qty: 1, unit: cents(199 * 13 / 30) }
-  ], { period: 'Sep 2 – Sep 14, 2026' }))
+  // Mid-period invoices: charged for the remaining days of the period only
+  const tail = (start, at, months = 1) => { const end = addDays(addMonths(start, months), -1); return { end, days: daysBetween(at, end) + 1, period: `${short(at)} – ${short(end)}` } }
+  const up = CHANGES[idOf('upgrade')]
+  if (up && up.at <= TODAY) {
+    const { days, period } = tail(up.start, up.at), g = planById('Growth'), b = planById('Brokerage'), seats = WS[idOf('upgrade')][3]
+    const credit = Math.max(0, seats - g.freeSeats) - Math.max(0, seats - b.freeSeats)
+    const lines = [{ desc: 'Brokerage plan · prorated', detail: `Upgrade from Growth · ${period} (${days} of 30 days)`, qty: 1, unit: cents((b.price - g.price) * days / 30) }]
+    if (credit > 0) lines.push({ desc: 'Extra seats · credit', detail: `${credit} fewer extra seats on Brokerage (${b.freeSeats} included) · ${days} of 30 days`, qty: credit, unit: -cents(35 * days / 30) })
+    list.push(make(idOf('upgrade'), up.at, 'Plan change', lines, { period }))
+  }
+  const se = CHANGES[idOf('seats-added')]
+  if (se && se.at <= TODAY) {
+    const { days, period } = tail(se.start, se.at)
+    list.push(make(idOf('seats-added'), se.at, 'Extra seats', [{ desc: 'Extra seats · prorated', detail: `3 seats added · ${period}`, qty: 3, unit: cents(35 * days / 30) }], { period }))
+  }
+  const ga = CHANGES[idOf('growth-annual')]
+  if (ga && ga.at <= TODAY) {
+    const { end, days, period } = tail(ga.start, ga.at, 12)
+    list.push(make(idOf('growth-annual'), ga.at, 'Add-on', [{ desc: 'IDX Pro · prorated', detail: `Activated ${short(ga.at)} · annual term to ${short(end)}`, qty: 1, unit: cents(349 * 10 * days / 365) }], { period }))
+  }
+  // IDX Core bought mid-period with IDXLAUNCH: prorated now, in full from the next renewal
+  for (const key of ['idx-added', 'idx-added-2']) {
+    const c = CHANGES[idOf(key)]
+    if (!c || c.at > TODAY) continue
+    const { days, period } = tail(c.start, c.at)
+    list.push(make(idOf(key), c.at, 'Add-on', [{ desc: 'IDX Core · prorated', detail: `Activated ${period}`, qty: 1, unit: cents(199 * days / 30) }], { period, promo: { code: 'IDXLAUNCH', off: 50 } }))
+  }
+  // An add-on activated in error and voided the same day
+  const b10 = lastOf('broker10')
+  if (b10) {
+    const at = addDays(b10, 1)
+    if (at <= TODAY) { const { days, period } = tail(b10, at); list.push(make(idOf('broker10'), at, 'Add-on', [{ desc: 'IDX Core · prorated', detail: `Activated ${period}`, qty: 1, unit: cents(199 * days / 30) }], { period })) }
+  }
 
   // Payment outcomes that are not a clean first-attempt success
-  const find = (ws, issued, type) => list.find(i => i.wsId === ws && i.issued === issued && (!type || i.type === type))
+  const latest = (id, type) => list.filter(i => i.wsId === id && (!type || i.type === type)).sort((a, b) => (a.issued < b.issued ? 1 : -1))[0]
   const set = (inv, patch) => inv && Object.assign(inv, patch)
   const failedAttempt = (at, reason) => ({ at, ok: false, reason })
-
-  set(find('WS-20021', '2026-10-03'), {
-    status: 'Past due', paidAt: null, nextRetry: '2026-10-08', failure: 'Card declined · insufficient funds',
-    attempts: [failedAttempt('2026-10-03', 'Card declined · insufficient funds'), failedAttempt('2026-10-05', 'Card declined · insufficient funds')]
-  })
-  set(find('WS-10011', '2026-09-12'), {
-    status: 'Failed', paidAt: null, failure: 'Card expired',
-    attempts: ['2026-09-12', '2026-09-15', '2026-09-19', '2026-09-26'].map(d => failedAttempt(d, 'Card expired'))
-  })
-  set(find('WS-40002', '2026-09-01'), {
-    paidAt: '2026-09-03', attempts: [failedAttempt('2026-09-01', 'Card declined · do not honor'), { at: '2026-09-03', ok: true }]
-  })
-  set(find('WS-20013', '2026-10-06'), {
-    paidAt: '2026-10-07', attempts: [failedAttempt('2026-10-06', 'Card declined · do not honor'), { at: '2026-10-07', ok: true }]
-  })
-  set(find('WS-30009', '2026-09-02', 'Add-on'), { status: 'Void', paidAt: null, attempts: [], voidReason: 'Add-on activated in error and removed the same day' })
+  const pd = STORY['past-due']?.s
+  if (pd) {
+    const inv = latest(pd.id)
+    set(inv, { status: 'Failed', paidAt: null, nextRetry: pd.nextRetry, failure: 'Card declined · insufficient funds',
+      attempts: [inv.issued, addDays(inv.issued, 2)].filter(d => d <= TODAY).map(d => failedAttempt(d, 'Card declined · insufficient funds')) })
+  }
+  const ch = STORY.churned?.s
+  if (ch) {
+    const inv = latest(ch.id)
+    set(inv, { status: 'Failed', paidAt: null, failure: 'Card expired',
+      attempts: [0, 3, 7, 14].map(n => addDays(inv.issued, n)).filter(d => d <= ch.endsAt).map(d => failedAttempt(d, 'Card expired')) })
+  }
+  const ent = latest(idOf('enterprise'))
+  if (ent && addDays(ent.issued, 2) <= TODAY) set(ent, { paidAt: addDays(ent.issued, 2), attempts: [failedAttempt(ent.issued, 'Card declined · do not honor'), { at: addDays(ent.issued, 2), ok: true }] })
+  const i2 = latest(idOf('idx-added-2'), 'Renewal')
+  if (i2 && addDays(i2.issued, 1) <= TODAY) set(i2, { paidAt: addDays(i2.issued, 1), attempts: [failedAttempt(i2.issued, 'Card declined · do not honor'), { at: addDays(i2.issued, 1), ok: true }] })
+  set(latest(idOf('broker10'), 'Add-on'), { status: 'Void', paidAt: null, attempts: [], voidReason: 'Add-on activated in error and removed the same day' })
 
   list.forEach(i => {
     i.amountPaid = i.status === 'Paid' ? i.total : 0
-    i.amountDue = ['Open', 'Past due', 'Failed'].includes(i.status) ? i.total : 0
+    i.amountDue = ['Open', 'Failed'].includes(i.status) ? i.total : 0
     i.overdue = i.amountDue > 0 && i.due < TODAY
   })
   return list.sort((a, b) => (a.issued < b.issued ? 1 : a.issued > b.issued ? -1 : a.id < b.id ? 1 : -1))
@@ -195,7 +276,8 @@ export const CANCEL_REASONS = [
   { reason: 'Other', n: 4 }
 ]
 export const CHURN_SPLIT = { voluntary: 64, involuntary: 36 }
-export const REACTIVATIONS = 3
+// Reactivations per period (same windows as the period picker)
+export const REACTIVATIONS = { mtd: 1, d30: 3, d90: 7, ytd: 19 }
 export const COHORTS = [
   { label: 'Apr 2026', v: [100, 96, 92, 88, 84, 80] },
   { label: 'May 2026', v: [100, 98, 94, 90, 86] },

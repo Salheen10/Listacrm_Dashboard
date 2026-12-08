@@ -11,13 +11,6 @@ export const PERIODS = {
   ytd: { label: 'Year to date', f: 9.2, sf: 8.4, range: 'Jan 1 – Oct 7, 2026', cmp: 'compared with the same period in 2025', prev: 'same period last year', short: 'last year' }
 }
 
-export const TENANT_TYPES = [
-  { id: 'all', label: 'All types' },
-  { id: 'agent', label: 'Individual agent' },
-  { id: 'team', label: 'Team' },
-  { id: 'brokerage', label: 'Brokerage' }
-]
-
 // Plan-level snapshot the aggregation API will return (mock).
 // t: active paid tenants, wa: tenants with at least one add-on, ts: tenant-type shares,
 // ad: [tenants, units] per add-on, then monthly flow and alert counts.
@@ -152,7 +145,7 @@ export function buildOverview({ plan, type, period }, promoSyncFailures = []) {
   // Alerts — monitoring surfaces only; none of these approve or publish anything.
   const pd = sum(r => r.pd), big = sum(r => r.big), mls = sum(r => r.mls), ms = sum(r => r.ms), rt = sum(r => r.rt)
   const alerts = [
-    { sev: 'Critical', n: pd, title: `${pd} workspaces past due`, detail: `${money(sum(r => r.pdMrr))} revenue at risk (past-due and grace MRR)`, age: '2h ago', to: 'billing', cta: 'Open financials' },
+    { sev: 'Critical', n: pd, title: `${pd} workspaces in grace period`, detail: `${money(sum(r => r.pdMrr))} revenue at risk (failed payments in grace)`, age: '2h ago', to: 'billing', cta: 'Open financials' },
     { sev: 'Warning', n: big, title: `${big} large invoices overdue`, detail: 'Outstanding $1,000 or more and past the due date', age: '1d ago', to: 'billing', cta: 'Open financials' },
     ...promoSyncFailures.map(p => ({ sev: 'Warning', n: 1, title: '1 promo code failed Stripe sync', detail: `${p.code} is not redeemable until the sync is retried`, age: '1d ago', to: { name: 'promo-detail', params: { id: p.id } }, cta: 'Open promo code' })),
     { sev: 'Info', n: mls, title: `${mls} MLS verifications pending`, detail: 'Monitor only. Verification is agent and provider driven', age: '5h ago', to: 'compliance', cta: 'View status' },

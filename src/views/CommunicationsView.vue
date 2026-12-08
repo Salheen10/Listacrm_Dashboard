@@ -74,7 +74,9 @@ const reviewBanner = () => { triedB.value = true; if (!Object.keys(errB.value).l
 /* ---------- Confirm, toast ---------- */
 const dlg = ref(null), toast = ref(null)
 let tt
-const flash = (title, msg, undo) => { clearTimeout(tt); toast.value = { title, msg, undo }; tt = setTimeout(() => (toast.value = null), 8000) }
+// A toast with Undo stays until it is dismissed or replaced; other toasts close after 8 seconds.
+// Undo is also never the only way back: a banner can be ended, cancelled or resumed from the list.
+const flash = (title, msg, undo) => { clearTimeout(tt); toast.value = { title, msg, undo }; if (!undo) tt = setTimeout(() => (toast.value = null), 8000) }
 const confirmSend = () => {
   const f = n.value
   comms.send({ scope: f.scope, target: target.value, wsId: f.scope === 'single' ? pickedWs.value.id : null, subject: f.subject.trim(), body: f.body.trim() })
@@ -88,6 +90,18 @@ const confirmBanner = () => {
   b.value = blankB(); triedB.value = false; dlg.value = null; bPage.value = 1
 }
 const runUndo = () => { toast.value?.undo?.(); toast.value = null }
+
+/* ---------- End now / cancel / resume a banner ---------- */
+const stopping = ref(null)
+const askStop = x => { stopping.value = x; dlg.value = 'stop' }
+const confirmStop = () => {
+  const x = stopping.value, wasScheduled = comms.bannerState(x) === 'Scheduled'
+  const undo = comms.stopBanner(x.id)
+  flash(wasScheduled ? 'Banner cancelled' : 'Banner ended', wasScheduled ? 'It won’t show. You can resume it from Banner history.' : `Hidden for everyone now. You can resume it until ${fmtDateTime(x.plannedEnd)}.`, undo)
+  dlg.value = null; stopping.value = null
+}
+const canResume = x => (x.cancelled || x.plannedEnd) && (x.plannedEnd || x.end) > nowIso()
+const resume = x => { comms.resumeBanner(x.id); flash('Banner resumed', `Shows until ${fmtDateTime(x.end)}.`) }
 
 /* ---------- Lists ---------- */
 const PER = 10
@@ -104,7 +118,10 @@ const since = iso => {
 }
 const bState = x => {
   const s = comms.bannerState(x)
-  return s === 'Showing' ? { label: 'Showing now', tone: 'ok', note: `Ends ${fmtDateTime(x.end)}` } : s === 'Scheduled' ? { label: 'Scheduled', tone: 'info', note: `Starts ${fmtDateTime(x.start)}` } : { label: 'Ended', tone: 'neutral', note: `Ended ${since(x.end)}` }
+  if (s === 'Showing') return { label: 'Showing now', tone: 'ok', note: `Ends ${fmtDateTime(x.end)}` }
+  if (s === 'Scheduled') return { label: 'Scheduled', tone: 'info', note: `Starts ${fmtDateTime(x.start)}` }
+  if (s === 'Cancelled') return { label: 'Cancelled', tone: 'neutral', note: `Cancelled by ${x.stoppedBy} before it started` }
+  return { label: 'Ended', tone: 'neutral', note: x.plannedEnd ? `Ended early by ${x.stoppedBy} ${since(x.end)}` : `Ended ${since(x.end)}` }
 }
 const openWs = id => router.push({ name: 'customers-workspace', params: { id } })
 </script>
@@ -185,6 +202,7 @@ const openWs = id => router.push({ name: 'customers-workspace', params: { id } }
           <span class="bo-pill" :class="bState(bannerNow).tone">{{ bState(bannerNow).label }}</span>
           <span>{{ bannerNow.message }}</span>
           <span class="bo-hint">{{ fmtDateTime(bannerNow.start) }} to {{ fmtDateTime(bannerNow.end) }}</span>
+          <button class="bo-btn sm" style="margin-left: auto" @click="askStop(bannerNow)">{{ comms.bannerState(bannerNow) === 'Showing' ? 'End now' : 'Cancel banner' }}</button>
         </div>
         <div>
           <label class="bo-flabel" for="cm-bm">Message *</label>
@@ -264,7 +282,12 @@ const openWs = id => router.push({ name: 'customers-workspace', params: { id } }
               <span class="bo-hint" style="display: block">{{ fmtDateTime(x.start) }} to {{ fmtDateTime(x.end) }} · By {{ x.by }}</span>
               <span class="bo-rowflex" style="gap: 6px; margin-top: 4px"><span class="bo-pill" :class="bState(x).tone">{{ bState(x).label }}</span><span class="bo-hint">{{ bState(x).note }}</span></span>
             </span>
-            <span class="bo-pill" :class="toneOf(x.tone)">{{ x.tone }}</span>
+            <span class="bo-rowflex" style="gap: 8px; align-items: center">
+              <span class="bo-pill" :class="toneOf(x.tone)">{{ x.tone }}</span>
+              <button v-if="comms.bannerState(x) === 'Showing'" class="bo-btn sm" @click="askStop(x)">End now</button>
+              <button v-else-if="comms.bannerState(x) === 'Scheduled'" class="bo-btn sm" @click="askStop(x)">Cancel</button>
+              <button v-else-if="canResume(x)" class="bo-btn sm" @click="resume(x)">Resume</button>
+            </span>
           </div>
         </div>
         <div v-if="bPages > 1" class="bo-pager">
@@ -299,6 +322,14 @@ const openWs = id => router.push({ name: 'customers-workspace', params: { id } }
       <template #footer>
         <button class="bo-btn" @click="dlg = null">Keep editing</button>
         <button class="bo-btn pri" @click="confirmBanner">Publish banner</button>
+      </template>
+    </BoDialog>
+
+    <BoDialog v-if="dlg === 'stop' && stopping" :title="comms.bannerState(stopping) === 'Showing' ? 'End this banner now?' : 'Cancel this banner?'" :description="comms.bannerState(stopping) === 'Showing' ? `It disappears from the app for everyone right away. You can resume it until ${fmtDateTime(stopping.end)}.` : `It won’t show on ${fmtDateTime(stopping.start)}. You can resume it from Banner history.`" @close="dlg = null">
+      <div class="cm-live" :class="toneOf(stopping.tone)"><span>{{ stopping.message }}</span></div>
+      <template #footer>
+        <button class="bo-btn" @click="dlg = null">{{ comms.bannerState(stopping) === 'Showing' ? 'Keep showing' : 'Keep scheduled' }}</button>
+        <button class="bo-btn pri" @click="confirmStop">{{ comms.bannerState(stopping) === 'Showing' ? 'End banner' : 'Cancel banner' }}</button>
       </template>
     </BoDialog>
 

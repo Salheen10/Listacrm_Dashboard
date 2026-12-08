@@ -11,15 +11,15 @@ export const daysFrom = iso => Math.round((Date.parse(iso + 'T00:00:00Z') - t0) 
 
 export const SUB_STATUSES = [
   { id: 'Active', tone: 'ok', help: 'Paid and in good standing. A note shows a scheduled downgrade or seat change.' },
-  { id: 'Past due', tone: 'warn', help: 'A renewal or invoice payment failed and automatic retries are running. The note shows the next retry.' },
-  { id: 'Grace period', tone: 'bad', help: 'Retries are exhausted. Access continues until the grace period ends, then the workspace is suspended.' },
+  { id: 'Grace period', tone: 'warn', help: 'A payment failed, so the workspace went straight into a 14-day grace period. Access continues while automatic retries run; if none succeeds by the end, the workspace is suspended. The note shows the next retry and the suspension date.' },
   { id: 'Cancelling', tone: 'purple', help: 'Cancellation is scheduled for the period end. Access and MRR continue until then.' },
   { id: 'Cancelled', tone: 'neutral', help: 'Ended. Not in MRR. The note shows the date and the reason.' }
 ]
 export const subTone = s => (SUB_STATUSES.find(x => x.id === s) || {}).tone || 'neutral'
 export const subHelp = s => (SUB_STATUSES.find(x => x.id === s) || {}).help || ''
-export const PAID = ['Active', 'Past due', 'Grace period', 'Cancelling']
-export const AT_RISK = ['Past due', 'Grace period']
+export const PAID = ['Active', 'Grace period', 'Cancelling']
+export const AT_RISK = ['Grace period']
+export const GRACE_DAYS = 14
 
 export const SEAT_LEVELS = [
   { id: 'under', label: 'Underused', help: 'Under 50% of paid seats in use. Contraction risk: check adoption before the renewal.' },
@@ -75,8 +75,9 @@ function makeSub(n, plan, status) {
   }
   if (status === 'New') { s.status = 'Active'; s.mrr = mrrFull; s.since = addDays(TODAY, -int(1, 45)); s.renews = addDays(s.since, interval === 'Annual' ? 365 : daysFrom(s.since) + 30 > 0 ? 30 : 60) }
   else if (status === 'Cancelled') { s.endsAt = addDays(TODAY, -int(1, 90)); s.reason = pick(REASONS) }
-  else if (status === 'Past due') { s.renews = addDays(TODAY, -int(1, 6)); s.attempt = int(1, 3); s.nextRetry = addDays(TODAY, int(1, 3)) }
-  else if (status === 'Grace period') { s.renews = addDays(TODAY, -int(7, 12)); s.endsAt = addDays(TODAY, int(1, 6)) }
+  // A failed payment starts the grace period right away: retries run inside it, then the workspace is suspended
+  else if (status === 'Grace retrying') { s.status = 'Grace period'; s.mrr = mrrFull; s.renews = addDays(TODAY, -int(1, 6)); s.attempt = int(1, 3); s.nextRetry = addDays(TODAY, int(1, 3)); s.endsAt = addDays(s.renews, GRACE_DAYS) }
+  else if (status === 'Grace period') { s.renews = addDays(TODAY, -int(7, 12)); s.endsAt = addDays(TODAY, int(1, 6)); s.renews = addDays(s.endsAt, -GRACE_DAYS); s.attempt = 4 }
   else { s.renews = addDays(TODAY, interval === 'Annual' ? int(1, 365) : int(1, 30)) }
   if (status === 'Cancelling') { s.endsAt = s.renews; s.reason = pick(REASONS.slice(0, 4)) }
   return s
@@ -93,7 +94,7 @@ function build() {
   // lifecycle states among paid subscriptions
   const paid = out.filter(s => s.status === 'Active' && daysFrom(s.since) < -45)
   const set = (count, status) => { for (let i = 0; i < count; i++) { const s = paid.splice(Math.floor(rnd() * paid.length), 1)[0]; Object.assign(s, makeSub(Number(s.id.slice(3)) - 20001, s.plan, status), { id: s.id, name: s.name, email: s.email }) } }
-  set(17, 'Past due'); set(9, 'Grace period'); set(12, 'Cancelling')
+  set(17, 'Grace retrying'); set(9, 'Grace period'); set(12, 'Cancelling')
   // scheduled contraction on active subscriptions
   paid.filter(s => s.plan !== 'Starter' && s.interval === 'Monthly').slice(0, 7).forEach(s => {
     const lower = PLANS[PLANS.findIndex(p => p.id === s.plan) - 1].id
@@ -107,7 +108,7 @@ function build() {
   for (let i = 0; i < CANCELLED; i++) out.push(makeSub(base + i, pick(['Starter', 'Starter', 'Growth', 'Brokerage']), 'Cancelled'))
   // Hand-picked rows matching the Figma examples come first
   const fixed = [
-    ['Skyline Realty Group', 'Brokerage', 'Monthly', 'Active'], ['Harbor & Main Homes', 'Growth', 'Annual', 'Past due'],
+    ['Skyline Realty Group', 'Brokerage', 'Monthly', 'Active'], ['Harbor & Main Homes', 'Growth', 'Annual', 'Grace period'],
     ['Northgate Properties', 'Growth', 'Monthly', 'Grace period'], ['Cedar Point Realty', 'Starter', 'Monthly', 'Active'],
     ['Oakridge Team', 'Growth', 'Monthly', 'Active'], ['Lakeside Brokers LLC', 'Brokerage', 'Annual', 'Cancelling']
   ]
@@ -131,11 +132,20 @@ function build() {
 
 export const SUBSCRIPTIONS = build()
 
+/* ---------- Renewal: auto-renew or manual (no random draws, so the seeded data stays the same) ---------- */
+export const RENEWALS = [
+  ['auto', 'Auto-renew', 'The card on file is charged automatically on the renewal date.'],
+  ['manual', 'Manual renewal', 'Auto-renew is off. The owner renews from Billing before the renewal date; if not, the workspace enters its grace period.'],
+  ['none', 'Not renewing', 'A cancellation is scheduled, or the subscription has ended.']
+]
+for (const s of SUBSCRIPTIONS) s.renewal = ['Cancelling', 'Cancelled'].includes(s.status) ? 'none' : Number(s.id.slice(3)) % 7 === 3 ? 'manual' : 'auto'
+export const renewalOf = (s, access = s.status) => (['Cancelling', 'Cancelled'].includes(access) ? 'none' : s.renewal)
+export const renewalLabel = (s, access) => RENEWALS.find(r => r[0] === renewalOf(s, access))[1]
+
 /* ---------- Status note under the pill ---------- */
 const short = iso => new Date(iso + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
 export const subNote = s => {
-  if (s.status === 'Past due') return `Retry ${short(s.nextRetry)} · attempt ${s.attempt + 1} of 4`
-  if (s.status === 'Grace period') return `Suspends ${short(s.endsAt)}`
+  if (s.status === 'Grace period') return s.nextRetry ? `Retry ${short(s.nextRetry)} · suspends ${short(s.endsAt)}` : `Retries done · suspends ${short(s.endsAt)}`
   if (s.status === 'Cancelling') return `Ends ${short(s.endsAt)} · ${s.reason}`
   if (s.status === 'Cancelled') return `${short(s.endsAt)} · ${s.reason}`
   if (s.scheduled?.kind === 'downgrade') return `Downgrade to ${s.scheduled.to} on ${short(s.scheduled.at)}`
@@ -177,8 +187,8 @@ function buildEvents() {
   for (const s of SUBSCRIPTIONS) {
     const owner = { actor: s.owner, role: pick(ROLES) }
     const sys = { actor: 'System', role: 'Billing' }
-    if (s.status === 'Past due') push(s, { at: at(daysFrom(TODAY) - daysFrom(s.renews)), type: 'Invoice status', result: 'Failed', tone: 'bad', details: `Renewal invoice · $${s.listMrr * (s.interval === 'Annual' ? 12 : 1)} · next retry ${short(s.nextRetry)}`, actor: 'Stripe', role: 'System', follow: true })
-    if (s.status === 'Grace period') push(s, { at: at(-daysFrom(s.renews) - 6), type: 'Grace period', result: 'Started', tone: 'warn', details: `Grace period started after a failed payment · expires ${short(s.endsAt)}`, ...sys, follow: true })
+    if (s.status === 'Grace period' && s.nextRetry) push(s, { at: at(daysFrom(TODAY) - daysFrom(s.renews)), type: 'Invoice status', result: 'Failed', tone: 'bad', details: `Renewal invoice · $${s.listMrr * (s.interval === 'Annual' ? 12 : 1)} · next retry ${short(s.nextRetry)}`, actor: 'Stripe', role: 'System', follow: true })
+    if (s.status === 'Grace period') push(s, { at: at(-daysFrom(s.renews)), type: 'Grace period', result: 'Started', tone: 'warn', details: `Payment failed · grace period ends ${short(s.endsAt)}`, ...sys, follow: true })
     if (s.status === 'Cancelling') push(s, { at: at(int(1, 20)), type: 'Cancellation', result: 'Scheduled', tone: 'purple', details: `Ends ${short(s.endsAt)} · Reason: ${s.reason}`, ...owner, follow: true })
     if (s.status === 'Cancelled') push(s, { at: at(-daysFrom(s.endsAt)), type: 'Cancellation', result: 'Applied', tone: 'neutral', details: `Subscription ended · Reason: ${s.reason}`, ...sys, follow: false })
     if (s.scheduled?.kind === 'downgrade') push(s, { at: at(int(1, 15)), type: 'Plan change', result: 'Downgrade scheduled', tone: 'warn', details: `${s.plan} → ${s.scheduled.to} on ${short(s.scheduled.at)} · −$${Math.abs(s.scheduled.delta)} MRR`, ...owner, follow: true })

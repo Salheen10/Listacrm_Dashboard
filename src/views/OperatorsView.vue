@@ -1,6 +1,7 @@
 <script setup>
 // Settings › Operators: Backoffice accounts and RBAC roles, as on the live Backoffice.
-// Row actions are two Secondary buttons (Change role, Deactivate/Reactivate). Every change is written to the
+// Row actions are three (Edit details, Change role, Deactivate/Reactivate), so they sit in a ⋮ menu. Change role and
+// Deactivate take an optional reason and ask to confirm. Every change is written to the
 // operator audit log and can be undone from the toast. Guard rails: you can't deactivate or demote yourself,
 // the last active Admin always stays, protected roles and roles in use can't be deleted.
 import { computed, ref, watch } from 'vue'
@@ -11,6 +12,7 @@ import { TODAY } from '../data/idx'
 import { fmtDate, fmtDateTime } from '../utils/format'
 import InfoTip from '../components/InfoTip.vue'
 import BoDialog from '../components/BoDialog.vue'
+import RowMenu from '../components/RowMenu.vue'
 
 const ops = useOperatorsStore()
 const route = useRoute()
@@ -59,7 +61,7 @@ const flash = (title, msg, undo) => { clearTimeout(tt); toast.value = { title, m
 const runUndo = () => { toast.value?.undo?.(); toast.value = null }
 
 /* ---------- Dialogs ---------- */
-const dlg = ref(null) // add | role | deactivate | roles | editRole | deleteRole
+const dlg = ref(null) // add | edit | role | roleConfirm | deactivate | roles | editRole | deleteRole
 const form = ref({})
 const tried = ref(false)
 const showPw = ref(false)
@@ -78,6 +80,14 @@ const errors = computed(() => {
     else if (f.password.length < 8) e.password = 'Use at least 8 characters.'
     else if (!/[A-Za-z]/.test(f.password) || !/\d/.test(f.password)) e.password = 'Use letters and at least one number.'
     if (!f.role) e.role = 'Choose a role.'
+  }
+  if (dlg.value === 'edit') {
+    if (!f.name?.trim()) e.name = 'Enter the operator’s name.'
+    else if (f.name.trim().length < 2) e.name = 'Name must be at least 2 characters.'
+    if (!f.email?.trim()) e.email = 'Enter an email address.'
+    else if (!EMAIL.test(f.email.trim())) e.email = 'Enter a valid email, like name@listacrm.dev.'
+    else if (ops.emailTaken(f.email, f.o.id)) e.email = 'An operator with this email already exists.'
+    else if (f.name.trim() === f.o.name && f.email.trim().toLowerCase() === f.o.email) e.name = 'Nothing changed yet.'
   }
   if (dlg.value === 'role') {
     if (f.to === f.o.role) e.to = 'Choose a different role.'
@@ -103,23 +113,43 @@ const submitAdd = () => {
   dlg.value = null
 }
 
-// Change role
-const openRole = o => open('role', { o, to: o.role })
-const submitRole = () => {
+// Edit details
+const openEdit = o => open('edit', { o, name: o.name, email: o.email })
+const submitEdit = () => {
   if (!ok()) return
-  const { o, to } = form.value, from = ops.roleOf(o.role).name
-  flash('Role changed', `${o.name} · ${from} → ${ops.roleOf(to).name}. Applies at their next page load.`, ops.changeRole(o.id, to))
+  const { o, name, email } = form.value, emailChanged = email.trim().toLowerCase() !== o.email
+  flash('Operator updated', emailChanged ? `${name.trim()} now signs in with ${email.trim().toLowerCase()}.` : `${name.trim()} · details saved.`, ops.edit(o.id, { name, email }))
+  dlg.value = null
+}
+
+// Change role: pick the role (reason optional), then confirm
+const openRole = o => open('role', { o, to: o.role, reason: '' })
+const reviewRole = () => { if (ok()) { tried.value = false; dlg.value = 'roleConfirm' } }
+const submitRole = () => {
+  const { o, to, reason } = form.value, from = ops.roleOf(o.role).name
+  flash('Role changed', `${o.name} · ${from} → ${ops.roleOf(to).name}. Applies at their next page load.`, ops.changeRole(o.id, to, reason?.trim()))
   dlg.value = null
 }
 const roleDiff = computed(() => {
-  if (dlg.value !== 'role') return null
+  if (!['role', 'roleConfirm'].includes(dlg.value)) return null
   const a = ops.roleOf(form.value.o.role).perms, b = ops.roleOf(form.value.to)?.perms || []
   return { gain: b.filter(x => !a.includes(x)).length, lose: a.filter(x => !b.includes(x)).length }
 })
 
 // Deactivate / Reactivate
-const askDeactivate = o => open('deactivate', { o })
-const submitDeactivate = () => { const o = form.value.o; flash('Operator deactivated', `${o.name} is signed out and can't sign in.`, ops.setStatus(o.id, 'Deactivated')); dlg.value = null }
+const askDeactivate = o => open('deactivate', { o, reason: '' })
+const submitDeactivate = () => { const { o, reason } = form.value; flash('Operator deactivated', `${o.name} is signed out and can't sign in.`, ops.setStatus(o.id, 'Deactivated', reason?.trim())); dlg.value = null }
+
+// Row menu
+const roleBlock = o => (o.status !== 'Active' ? 'Reactivate the operator to change their role.' : '')
+const opItems = o => [
+  { key: 'edit', label: 'Edit details', hint: 'Name and sign-in email' },
+  { key: 'role', label: 'Change role', hint: roleBlock(o) || `Now ${ops.roleOf(o.role).name}`, disabled: !!roleBlock(o) },
+  o.status === 'Active'
+    ? { key: 'deactivate', label: 'Deactivate', hint: deactivateBlock(o) || 'Signs them out. You can reactivate later.', danger: true, disabled: !!deactivateBlock(o), sep: true }
+    : { key: 'reactivate', label: 'Reactivate', hint: `Sign in again as ${ops.roleOf(o.role).name}`, sep: true }
+]
+const opAct = (k, o) => ({ edit: openEdit, role: openRole, deactivate: askDeactivate, reactivate })[k](o)
 const reactivate = o => flash('Operator reactivated', `${o.name} can sign in again as ${ops.roleOf(o.role).name}.`, ops.setStatus(o.id, 'Active'))
 
 // Roles
@@ -226,11 +256,7 @@ const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`
                 <div class="bo-sub2">{{ lastLogin(o).sub }}</div>
               </td>
               <td class="bo-act">
-                <div class="bo-rowflex" style="gap: 8px; justify-content: flex-end; flex-wrap: nowrap">
-                  <button class="bo-btn sm" :disabled="o.status !== 'Active'" :title="o.status !== 'Active' ? 'Reactivate the operator to change their role.' : ''" @click="openRole(o)">Change role</button>
-                  <button v-if="o.status === 'Active'" class="bo-btn sm" :disabled="!!deactivateBlock(o)" :title="deactivateBlock(o)" @click="askDeactivate(o)">Deactivate</button>
-                  <button v-else class="bo-btn sm" @click="reactivate(o)">Reactivate</button>
-                </div>
+                <RowMenu :label="`Actions for ${o.name}`" :title="o.name" :items="opItems(o)" @select="k => opAct(k, o)" />
               </td>
             </tr>
           </tbody>
@@ -294,15 +320,60 @@ const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`
           <div v-if="tried && errors.to" class="bo-err">{{ errors.to }}</div>
           <div v-else-if="form.to !== form.o.role" class="bo-hint" style="margin-top: 4px">{{ ops.roleOf(form.to).perms.length }} of {{ PERM_TOTAL }} permissions · gains {{ roleDiff.gain }}, loses {{ roleDiff.lose }}</div>
         </div>
+        <div>
+          <label class="bo-flabel" for="r-reason">Reason <span class="bo-hint" style="font-weight: 400">(optional)</span></label>
+          <textarea id="r-reason" v-model="form.reason" class="bo-in" rows="2" maxlength="300" placeholder="For example: moved to the billing team"></textarea>
+          <div class="bo-hint" style="margin-top: 4px">Saved in the operator audit log.</div>
+        </div>
       </div>
       <template #footer>
         <button class="bo-btn" @click="dlg = null">Cancel</button>
-        <button class="bo-btn pri" @click="submitRole">Save role</button>
+        <button class="bo-btn pri" @click="reviewRole">Continue</button>
+      </template>
+    </BoDialog>
+
+    <!-- Change role · confirm -->
+    <BoDialog v-if="dlg === 'roleConfirm'" :title="`Change ${form.o.name}’s role to ${ops.roleOf(form.to).name}?`" description="The new permissions apply at their next page load. You can undo right after." @close="dlg = null">
+      <div class="bo-stack">
+        <div class="bo-kv" style="border: 0; padding: 0"><span>Role</span><span>{{ ops.roleOf(form.o.role).name }} → {{ ops.roleOf(form.to).name }}</span></div>
+        <div class="bo-kv"><span>Permissions</span><span>gains {{ roleDiff.gain }}, loses {{ roleDiff.lose }}<template v-if="riskCount(ops.roleOf(form.to).perms)"> · {{ plural(riskCount(ops.roleOf(form.to).perms), 'high-risk permission') }}</template></span></div>
+        <div class="bo-kv"><span>Reason</span><span>{{ form.reason?.trim() || 'Not given' }}</span></div>
+      </div>
+      <template #footer>
+        <button class="bo-btn" @click="dlg = 'role'">Back</button>
+        <button class="bo-btn pri" @click="submitRole">Change role</button>
+      </template>
+    </BoDialog>
+
+    <!-- Edit details -->
+    <BoDialog v-if="dlg === 'edit'" :title="`Edit ${form.o.name}`" description="Update the name and the email they sign in with. Their role and password stay the same." @close="dlg = null">
+      <form class="bo-stack" novalidate @submit.prevent="submitEdit">
+        <div>
+          <label class="bo-flabel" for="ed-name">Name *</label>
+          <input id="ed-name" v-model="form.name" class="bo-in" :class="{ err: tried && errors.name }" autocomplete="off" />
+          <div v-if="tried && errors.name" class="bo-err">{{ errors.name }}</div>
+        </div>
+        <div>
+          <label class="bo-flabel" for="ed-email">Email *</label>
+          <input id="ed-email" v-model="form.email" class="bo-in" :class="{ err: tried && errors.email }" type="email" autocomplete="off" />
+          <div v-if="tried && errors.email" class="bo-err">{{ errors.email }}</div>
+          <div v-else-if="form.email.trim().toLowerCase() !== form.o.email" class="bo-hint" style="margin-top: 4px">They sign in with the new email from their next sign-in.</div>
+        </div>
+        <button type="submit" hidden></button>
+      </form>
+      <template #footer>
+        <button class="bo-btn" @click="dlg = null">Cancel</button>
+        <button class="bo-btn pri" @click="submitEdit">Save changes</button>
       </template>
     </BoDialog>
 
     <!-- Deactivate -->
     <BoDialog v-if="dlg === 'deactivate'" destructive :title="`Deactivate ${form.o.name}?`" :description="`${form.o.email} is signed out now and can't sign in. Their actions stay in the audit log. You can reactivate them later.`" @close="dlg = null">
+      <div>
+        <label class="bo-flabel" for="d-reason">Reason <span class="bo-hint" style="font-weight: 400">(optional)</span></label>
+        <textarea id="d-reason" v-model="form.reason" class="bo-in" rows="2" maxlength="300" placeholder="For example: left the company"></textarea>
+        <div class="bo-hint" style="margin-top: 4px">Saved in the operator audit log.</div>
+      </div>
       <template #footer>
         <button class="bo-btn" @click="dlg = null">Keep active</button>
         <button class="bo-btn destructive" @click="submitDeactivate">Deactivate operator</button>

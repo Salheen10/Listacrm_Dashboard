@@ -8,8 +8,8 @@ import { LOGO_BOX, LOGO_PATHS } from './logoPaths'
 const BADGE = ['#040505', '#112511', '#265825', '#368034', '#429D3F', '#4CB548']
 const logo = (doc, x, y, h) => doc.vectorArt(x, y, h, LOGO_BOX, LOGO_PATHS, BADGE)
 
-const STATUS_COLOR = { Paid: '#15703a', Open: '#1554cc', 'Past due': '#8a4b08', Failed: '#b42318', Void: '#3b4658' }
-const STATUS_BG = { Paid: '#e6f5ec', Open: '#eaf1ff', 'Past due': '#fdf3dc', Failed: '#fdecea', Void: '#eef1f6' }
+const STATUS_COLOR = { Paid: '#15703a', Open: '#1554cc', Failed: '#b42318', Void: '#3b4658' }
+const STATUS_BG = { Paid: '#e6f5ec', Open: '#eaf1ff', Failed: '#fdecea', Void: '#eef1f6' }
 const MUTED = '#5b6678', LINE = '#e3e8ef'
 const seatsText = i => `${i.seats.total} (${i.seats.included} included${i.seats.extra ? ` + ${i.seats.extra} extra` : ''})`
 const addonsText = i => (i.addons.length ? i.addons.map(a => (a.qty > 1 ? `${a.id} × ${a.qty}` : a.id)).join(', ') : 'None')
@@ -88,8 +88,7 @@ function invoicePage(doc, i) {
   const note = {
     Paid: `Paid on ${fmtDate(i.paidAt)} · ${i.pm}`,
     Open: `Payment due ${fmtDate(i.due)}.`,
-    'Past due': `Overdue since ${fmtDate(i.due)}. ${i.failure || ''}${i.nextRetry ? ` · next retry ${fmtDate(i.nextRetry)}` : ''}`,
-    Failed: `Payment failed after ${i.attempts.length} attempts · ${i.failure}.`,
+    Failed: i.nextRetry ? `Payment failed · ${i.failure}. Next retry ${fmtDate(i.nextRetry)}.` : `Payment failed after ${i.attempts.length} attempts · ${i.failure}.`,
     Void: `Voided · ${i.voidReason || 'not owed'}.`
   }[i.status]
   doc.rect(L, y, R - L, 30, STATUS_BG[i.status])

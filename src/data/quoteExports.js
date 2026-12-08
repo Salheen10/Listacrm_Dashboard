@@ -64,7 +64,7 @@ export function quotePdf(q, lead) {
     y = ly + 24
   }
   doc.rect(L, y, R - L, 44, '#f4f6fa')
-  doc.text(L + 12, y + 18, 'To accept, reply to this email or ask your Lista CRM contact. Prices in USD, tax excluded.', { size: 9, bold: true })
+  doc.text(L + 12, y + 18, 'To accept, contact your Lista CRM representative. Prices in USD, tax excluded.', { size: 9, bold: true })
   doc.text(L + 12, y + 32, `Includes ${q.seats} seats. Additional seats are billed at ${usd(productById('Extra Seat').price * 100)} per seat per month (or 10 × per year). Onboarding and training included.`, { size: 8.5, color: MUTED })
 
   doc.line(L, 790, R, 790)

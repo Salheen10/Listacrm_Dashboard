@@ -30,16 +30,24 @@ export const useOperatorsStore = defineStore('operators', {
       this.log('Operator created', o.email, `Role: ${this.roleOf(role).name}`)
       return () => { this.list = this.list.filter(x => x.id !== o.id); this.log('Operator creation undone', o.email) }
     },
-    changeRole(id, role) {
+    // Edit name and email. The email is what they sign in with.
+    edit(id, { name, email }) {
+      const o = this.list.find(x => x.id === id); const snap = { name: o.name, email: o.email }
+      o.name = name.trim(); o.email = email.trim().toLowerCase()
+      const changed = [snap.name !== o.name && `name ${snap.name} → ${o.name}`, snap.email !== o.email && `email ${snap.email} → ${o.email}`].filter(Boolean).join(' · ')
+      this.log('Operator edited', o.email, changed)
+      return () => { Object.assign(o, snap); this.log('Edit undone', o.email) }
+    },
+    changeRole(id, role, reason = '') {
       const o = this.list.find(x => x.id === id); const from = o.role
       o.role = role
-      this.log('Role changed', o.email, `${this.roleOf(from).name} → ${this.roleOf(role).name}`)
+      this.log('Role changed', o.email, `${this.roleOf(from).name} → ${this.roleOf(role).name}${reason ? ` · Reason: ${reason}` : ''}`)
       return () => { o.role = from; this.log('Role change undone', o.email) }
     },
-    setStatus(id, status) {
+    setStatus(id, status, reason = '') {
       const o = this.list.find(x => x.id === id); const from = o.status
       o.status = status
-      this.log(status === 'Active' ? 'Operator reactivated' : 'Operator deactivated', o.email)
+      this.log(status === 'Active' ? 'Operator reactivated' : 'Operator deactivated', o.email, reason ? `Reason: ${reason}` : '')
       return () => { o.status = from; this.log(`${status === 'Active' ? 'Reactivation' : 'Deactivation'} undone`, o.email) }
     },
 

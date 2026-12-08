@@ -28,6 +28,13 @@ export const useIdxStore = defineStore('idx', {
       r.status = 'Rejected'; r.updated = r.history[r.history.length - 1].at
       return () => this.restore(id, snap)
     },
+    // Disable (take down) or restore a live microsite, with a reason. Returns an undo function.
+    setSiteDisabled(id, disabled, reason) {
+      const r = this.byId(id); if (!r) return () => {}
+      const before = r.microsite.disabled || null
+      r.microsite.disabled = disabled ? { at: nowIso(), by: ME, reason } : null
+      return () => { r.microsite.disabled = before }
+    },
     restore(id, snap) {
       const r = this.byId(id); if (!r) return
       // The log keeps the change and records the undo after it

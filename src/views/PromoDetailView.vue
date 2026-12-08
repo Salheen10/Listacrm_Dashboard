@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { usePromoStore, statusOf, discountOf, discountLabel, totalsOf, TARGET_LABEL, MODE_LABEL, APPLIES_TO, INTERVAL_LABEL } from '../store/promos'
+import { usePromoStore, statusOf, discountOf, discountLabel, totalsOf, usesLeft, isFreeFirstMonth, FREE_FIRST_MONTH_TIP, TARGET_LABEL, MODE_LABEL, APPLIES_TO, INTERVAL_LABEL } from '../store/promos'
 import { usd, fmtDate, fmtDateTime } from '../utils/format'
 import { NOW, PLANS } from '../data/catalog'
 import InfoTip from '../components/InfoTip.vue'
@@ -12,12 +12,12 @@ const store = usePromoStore()
 const promo = computed(() => store.byId(route.params.id))
 const status = computed(() => (promo.value ? statusOf(promo.value) : ''))
 const totals = computed(() => totalsOf(promo.value))
-const STATUS_TONE = { Active: 'ok', Scheduled: 'info', 'Sync failed': 'bad', Syncing: 'warn' }
+const STATUS_TONE = { Active: 'ok', Scheduled: 'info', 'Limit reached': 'warn', 'Sync failed': 'bad', Syncing: 'warn' }
 const SYNC_TONE = { Synced: 'ok', Failed: 'bad', Pending: 'warn' }
 
 const redemptions = computed(() =>
   promo.value.reds.map(r => {
-    const d = discountOf(promo.value, r.orig)
+    const d = r.discount ?? discountOf(promo.value, r.orig)
     return { ...r, discount: d, final: r.orig - d }
   })
 )
@@ -46,7 +46,7 @@ watch(() => route.params.id, clearFilters)
 
 const fmtTime = iso => fmtDateTime(iso).split(', ').pop()
 const audit = computed(() => [...promo.value.audit].reverse())
-const canDeactivate = computed(() => ['Active', 'Scheduled'].includes(status.value))
+const canDeactivate = computed(() => ['Active', 'Scheduled', 'Limit reached'].includes(status.value))
 const canReactivate = computed(() => status.value === 'Inactive' && NOW >= promo.value.start && NOW <= promo.value.end)
 
 const confirming = ref(false)
@@ -75,6 +75,7 @@ const deactivate = () => {
           <span class="bo-pill" :class="SYNC_TONE[promo.sync]">Stripe: {{ promo.sync }}</span>
         </div>
         <div class="bo-sub">{{ promo.name }} · shown to customers as “{{ promo.label }}”</div>
+        <div v-if="isFreeFirstMonth(promo)" class="bo-rowflex" style="gap: 6px; margin-top: 6px"><span class="bo-pill info">Trial · first month free</span><InfoTip :text="FREE_FIRST_MONTH_TIP" label="About first month free" align="left" /></div>
       </div>
       <div class="bo-rowflex">
         <button v-if="status === 'Sync failed'" class="bo-btn pri" @click="store.retrySync(promo.id)">Retry Stripe sync</button>
@@ -87,6 +88,10 @@ const deactivate = () => {
     <div v-if="store.flash" class="bo-banner" :class="store.flash.tone === 'ok' ? '' : store.flash.tone" role="status">
       <div>{{ store.flash.text }}</div>
       <button class="bo-btn sm" @click="store.clearFlash()">Dismiss</button>
+    </div>
+
+    <div v-if="status === 'Limit reached'" class="bo-banner warn note">
+      <div><strong>Total cap reached.</strong> All {{ promo.cap }} uses are taken, so new redemptions are blocked. Past invoices stay unchanged.</div>
     </div>
 
     <div v-if="status === 'Sync failed'" class="bo-banner err note">
@@ -114,7 +119,7 @@ const deactivate = () => {
       <div class="bo-card bo-stat">
         <div class="bo-kpi-label bo-thtip">Successful uses <InfoTip text="Finalized, paid invoices that used this code. One per workspace; the total cap, if set, limits all uses." label="About successful uses" align="left" /></div>
         <div class="bo-kpi-value">{{ totals.uses }}</div>
-        <div class="bo-hint">{{ promo.cap ? `of ${promo.cap} total cap` : 'No total cap' }}</div>
+        <div class="bo-hint">{{ promo.cap ? `of ${promo.cap} total cap · ${usesLeft(promo)} left` : 'No total cap' }}</div>
       </div>
       <div class="bo-card bo-stat">
         <div class="bo-kpi-label bo-thtip">Total discount <InfoTip text="Discount given on counted uses, in USD, before tax." label="About total discount" align="left" /></div>

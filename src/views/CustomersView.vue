@@ -9,14 +9,14 @@ import { money, fmtDate, fmtDateTime } from '../utils/format'
 import InfoTip from '../components/InfoTip.vue'
 import RowMenu from '../components/RowMenu.vue'
 import { PLANS, ADDONS, planById } from '../data/catalog'
-import { SUB_STATUSES, SEAT_LEVELS, subTone, subNote, ago, seatLevel, daysFrom, PAID } from '../data/subscriptions'
-import { TYPES, ONBOARDING_STEPS, ONB_FILTERS } from '../data/customers'
+import { SUB_STATUSES, SEAT_LEVELS, subTone, subNote, ago, seatLevel, daysFrom, PAID, TODAY, RENEWALS, renewalOf, renewalLabel } from '../data/subscriptions'
 import { DAY } from '../data/users'
 import { useIdxStore } from '../store/idx'
 import { siteState } from '../data/idx'
 
 const app = useAppStore()
 const cs = useCustomersStore()
+cs.seedAll() // Low adoption needs every workspace's members (seeded once, never inside a computed)
 const idx = useIdxStore()
 // Microsites filter: each microsite has one IDX request, and it can be published only when that request is paid
 const SITE_FILTERS = [
@@ -34,14 +34,20 @@ const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0)
 const STATUSES = [...SUB_STATUSES, { id: 'Suspended', tone: 'bad', help: 'An operator suspended the workspace. Members cannot sign in until it is reactivated. Billing keeps its schedule.' }]
 const STATUS_TIP = STATUSES.map(s => `${s.id}: ${s.help}`).join('\n')
 const toneOf = w => (w.access === 'Suspended' ? 'bad' : subTone(w.access))
-const noteOf = w => w.access === 'Suspended' ? `${w.suspension.reason} · ${fmtDate(w.suspension.at)}` : w.cancellation ? `By operator · ${w.cancellation.reason}` : subNote(w)
-const onbState = w => w.onboarding.step >= 4 ? 'done' : w.onboarding.stalled >= 7 ? 'stalled' : 'progress'
-const ONB_TIP = `Four steps: ${ONBOARDING_STEPS.join(', ')}.\n` + ONB_FILTERS.map(f => `${f[1]}: ${f[2]}`).join('\n')
+// Every status line carries its date: when it renews, ends, retries or was suspended
+// The year shows only when it is not the current one (annual plans renew next year)
+const md = iso => (!iso ? '—' : iso.slice(0, 4) === TODAY.slice(0, 4) ? fmtDate(iso).replace(/, \d{4}$/, '') : fmtDate(iso))
+const noteOf = w => {
+  if (w.access === 'Suspended') return `Since ${md(w.suspension.at)} · ${w.suspension.reason}`
+  if (w.access === 'Cancelled') return `Ended ${md(w.endsAt)}${w.reason ? ' · ' + w.reason : ''}`
+  if (w.access === 'Cancelling') return `Ends ${md(w.endsAt || w.renews)} · ${w.cancellation ? 'By operator' : w.reason}`
+  if (w.access === 'Grace period') return subNote(w)
+  return w.scheduled ? subNote(w) : renewalOf(w, w.access) === 'manual' ? `Renewal due ${md(w.renews)}` : `Renews ${md(w.renews)}`
+}
 
 /* ---------- Page filters ---------- */
-const type = ref('all')
-const scoped = computed(() => cs.list.filter(w =>
-  (app.filters.plan === 'all' || w.plan === app.filters.plan) && (type.value === 'all' || w.type === type.value)))
+// Plan is the only page filter: the workspace type follows from it (Starter = solo, Growth = team, Brokerage/Enterprise = brokerage)
+const scoped = computed(() => cs.list.filter(w => app.filters.plan === 'all' || w.plan === app.filters.plan))
 const live = computed(() => scoped.value.filter(w => w.access !== 'Cancelled'))
 
 /* ---------- KPIs ---------- */
@@ -49,15 +55,15 @@ const kpis = computed(() => {
   const l = live.value
   const by = t => l.filter(w => w.type === t).length
   const fresh = l.filter(w => daysFrom(w.since) >= -30)
-  const stalled = l.filter(w => onbState(w) === 'stalled')
+  const low = l.filter(w => lowAdoption.value.has(w.id))
   const susp = l.filter(w => w.access === 'Suspended')
   return [
     { id: 'all', label: 'Workspaces', value: l.length.toLocaleString(), sub: `${by('Brokerage')} brokerages · ${by('Team')} teams · ${by('Solo agent')} solo`,
-      help: 'Workspaces that are not cancelled: active, past due, grace period, cancelling and suspended. Brokerages are on the Brokerage or Enterprise plan, teams on Growth and solo agents on Starter.' },
+      help: 'Workspaces that are not cancelled: active, grace period, cancelling and suspended. Brokerages are on the Brokerage or Enterprise plan, teams on Growth and solo agents on Starter.' },
     { id: 'new', label: 'New in 30 days', value: fresh.length, sub: `${money(fresh.reduce((x, w) => x + w.mrr, 0))} new MRR`,
       help: 'Workspaces created in the last 30 days, whatever their status now.' },
-    { id: 'stalled', label: 'Onboarding stalled', value: stalled.length, sub: 'No step done in 7+ days', tone: stalled.length ? 'warn' : '', filter: () => { clearFilters(); onb.value = 'stalled' },
-      help: `Workspaces that have not finished the 4 onboarding steps and made no progress for 7 days or more. ${ONBOARDING_STEPS.join(' → ')}.` },
+    { id: 'low', label: 'Low adoption', value: low.length, sub: 'Under a third active this week', tone: low.length ? 'warn' : '', filter: () => { clearFilters(); act.value = 'low' },
+      help: 'Workspaces with 3 or more users where fewer than a third of them were active in the last 7 days.' },
     { id: 'susp', label: 'Suspended', value: susp.length, sub: `Billing ${susp.filter(w => ['Billing', 'Chargeback'].includes(w.suspension.reason)).length} · Other ${susp.filter(w => !['Billing', 'Chargeback'].includes(w.suspension.reason)).length}`, tone: susp.length ? 'bad' : '', filter: () => { clearFilters(); status.value = 'Suspended' },
       help: 'Workspaces an operator suspended. Members cannot sign in until the workspace is reactivated. Billing and chargebacks are counted as billing reasons.' }
   ]
@@ -78,28 +84,30 @@ const onTabKey = (e, i) => {
 
 /* ---------- Directory filters ---------- */
 const q = ref(route.query.q || '')
-const status = ref('all'), onb = ref('all'), act = ref(route.query.act === 'low' ? 'low' : 'all')
+const status = ref('all'), act = ref(route.query.act === 'low' ? 'low' : 'all')
 // Low adoption: 3+ active users and fewer than a third of them active this week (a workspace-level signal, so it lives here, not in Users & Engagement)
 const lowAdoption = computed(() => {
   const by = {}
   for (const u of cs.users) if (u.status === 'Active') { const x = (by[u.ws] ||= { n: 0, wau: 0 }); x.n++; if (u.lastActive < 7 * DAY) x.wau++ }
   return new Set(Object.entries(by).filter(([, x]) => x.n >= 3 && x.wau / x.n < 1 / 3 + 0.005).map(([id]) => id))
 })
-const seatUse = ref('all'), addon = ref('all'), city = ref('all'), sites = ref('all')
+const seatUse = ref('all'), addon = ref('all'), city = ref('all'), sites = ref('all'), cycle = ref('all'), renew = ref('all')
+const RENEW_TIP = RENEWALS.map(r => `${r[1]}: ${r[2]}`).join('\n')
 const showMore = ref(false)
 const CITY_LIST = computed(() => [...new Set(cs.list.map(w => w.city))].sort())
-const moreCount = computed(() => [seatUse, addon, sites, city].filter(r => r.value !== 'all').length)
-const hasFilters = computed(() => !!q.value || [status, onb, act, seatUse, addon, sites, city].some(r => r.value !== 'all'))
-const clearFilters = () => { q.value = ''; status.value = onb.value = act.value = seatUse.value = addon.value = sites.value = city.value = 'all' }
+const moreCount = computed(() => [cycle, renew, addon, sites, city].filter(r => r.value !== 'all').length)
+const hasFilters = computed(() => !!q.value || [status, act, seatUse, cycle, renew, addon, sites, city].some(r => r.value !== 'all'))
+const clearFilters = () => { q.value = ''; status.value = act.value = seatUse.value = cycle.value = renew.value = addon.value = sites.value = city.value = 'all' }
 const statusCounts = computed(() => Object.fromEntries(STATUSES.map(s => [s.id, scoped.value.filter(w => w.access === s.id).length])))
 const filtered = computed(() => {
   const t = q.value.trim().toLowerCase()
   return scoped.value.filter(w => {
     if (t && ![w.name, w.owner, w.email, w.id].some(x => x.toLowerCase().includes(t))) return false
     if (status.value !== 'all' && w.access !== status.value) return false
-    if (onb.value !== 'all' && onbState(w) !== onb.value) return false
     if (act.value === 'low' && !lowAdoption.value.has(w.id)) return false
     if (seatUse.value !== 'all' && seatLevel(w.seats) !== seatUse.value) return false
+    if (cycle.value !== 'all' && w.interval !== cycle.value) return false
+    if (renew.value !== 'all' && renewalOf(w, w.access) !== renew.value) return false
     if (addon.value === 'none' && w.addons.length) return false
     if (addon.value !== 'all' && addon.value !== 'none' && !w.addons.some(a => a.id === addon.value)) return false
     if (city.value !== 'all' && w.city !== city.value) return false
@@ -113,7 +121,7 @@ const paged = computed(() => filtered.value.slice((page.value - 1) * pageSize.va
 watch([filtered, pageSize], () => { page.value = 1 })
 const summary = computed(() => {
   const f = filtered.value
-  return `${f.filter(w => w.access === 'Active').length} active · ${f.filter(w => onbState(w) === 'stalled').length} onboarding stalled · ${money(f.reduce((x, w) => x + (w.access === 'Suspended' ? 0 : w.mrr), 0))} MRR`
+  return `${f.filter(w => w.access === 'Active').length} active · ${f.filter(w => lowAdoption.value.has(w.id)).length} low adoption · ${money(f.reduce((x, w) => x + (w.access === 'Suspended' ? 0 : w.mrr), 0))} MRR`
 })
 const open = w => router.push({ name: 'customers-workspace', params: { id: w.id } })
 // Row actions (⋮): same wording and confirmations as the workspace's More actions. Suspend and cancel open their confirm dialog on the workspace page.
@@ -127,7 +135,7 @@ const wsItems = w => [
     : { key: 'cancel', label: 'Cancel workspace', hint: w.status === 'Cancelled' ? 'Already cancelled' : 'Ends billing · nothing is deleted · Admin only', danger: true, disabled: w.status === 'Cancelled' }
 ]
 const wsAct = (k, w) => router.push({ name: 'customers-workspace', params: { id: w.id }, query: k === 'view' ? {} : { do: k } })
-const resetPage = () => { app.filters.plan = 'all'; type.value = 'all'; clearFilters(); aq.value = ''; aAction.value = aActor.value = 'all' }
+const resetPage = () => { app.filters.plan = 'all'; clearFilters(); aq.value = ''; aAction.value = aActor.value = 'all' }
 
 /* ---------- Activity ---------- */
 const aq = ref(''), aAction = ref('all'), aActor = ref('all')
@@ -157,13 +165,6 @@ const actTone = e => ({ bad: 'bad', ok: 'ok', warn: 'warn', info: 'info' })[e.to
           <select id="cus-plan" v-model="app.filters.plan" class="bo-in">
             <option value="all">All plans</option>
             <option v-for="p in PLANS" :key="p.id" :value="p.id">{{ p.id }}</option>
-          </select>
-        </div>
-        <div style="width: 160px">
-          <div class="bo-flabel bo-thtip"><label for="cus-type">Type</label><InfoTip :text="TYPES.map(t => `${t.id}: ${t.help}`).join('\n')" label="What each workspace type means" align="right" /></div>
-          <select id="cus-type" v-model="type" class="bo-in">
-            <option value="all">All types</option>
-            <option v-for="t in TYPES" :key="t.id" :value="t.id">{{ t.id }}</option>
           </select>
         </div>
         <button class="bo-btn" @click="resetPage">Reset</button>
@@ -209,10 +210,10 @@ const actTone = e => ({ bad: 'bad', ok: 'ok', warn: 'warn', info: 'info' })[e.to
             </select>
           </div>
           <div>
-            <div class="bo-flabel bo-thtip"><label for="cus-onb">Onboarding</label><InfoTip :text="ONB_TIP" label="About onboarding stages" /></div>
-            <select id="cus-onb" v-model="onb" class="bo-in">
-              <option value="all">Any stage</option>
-              <option v-for="f in ONB_FILTERS" :key="f[0]" :value="f[0]">{{ f[1] }}</option>
+            <div class="bo-flabel bo-thtip"><label for="cus-seat">Seat usage</label><InfoTip :text="SEAT_LEVELS.map(l => `${l.label}: ${l.help}`).join('\n')" label="What each seat usage level means" /></div>
+            <select id="cus-seat" v-model="seatUse" class="bo-in">
+              <option value="all">All levels</option>
+              <option v-for="l in SEAT_LEVELS" :key="l.id" :value="l.id">{{ l.label }}</option>
             </select>
           </div>
           <div>
@@ -224,10 +225,18 @@ const actTone = e => ({ bad: 'bad', ok: 'ok', warn: 'warn', info: 'info' })[e.to
           </div>
           <template v-if="showMore">
             <div>
-              <label class="bo-flabel" for="cus-seat">Seat usage</label>
-              <select id="cus-seat" v-model="seatUse" class="bo-in">
-                <option value="all">All levels</option>
-                <option v-for="l in SEAT_LEVELS" :key="l.id" :value="l.id">{{ l.label }}</option>
+              <label class="bo-flabel" for="cus-cycle">Billing cycle</label>
+              <select id="cus-cycle" v-model="cycle" class="bo-in">
+                <option value="all">Monthly and annual</option>
+                <option value="Monthly">Monthly</option>
+                <option value="Annual">Annual</option>
+              </select>
+            </div>
+            <div>
+              <div class="bo-flabel bo-thtip"><label for="cus-renew">Renewal</label><InfoTip :text="RENEW_TIP" label="What each renewal type means" /></div>
+              <select id="cus-renew" v-model="renew" class="bo-in">
+                <option value="all">Any renewal</option>
+                <option v-for="r in RENEWALS" :key="r[0]" :value="r[0]">{{ r[1] }}</option>
               </select>
             </div>
             <div>
@@ -268,7 +277,6 @@ const actTone = e => ({ bad: 'bad', ok: 'ok', warn: 'warn', info: 'info' })[e.to
               <th><span class="bo-thtip">Status <InfoTip :text="STATUS_TIP" label="What each status means" /></span></th>
               <th class="bo-num"><span class="bo-thtip">MRR <InfoTip text="Monthly recurring revenue: plan, extra seats and add-ons. Annual plans are divided by 12. Cancelled workspaces show $0." label="About MRR" /></span></th>
               <th><span class="bo-thtip">Seats <InfoTip text="Members using a seat ÷ paid seats (included + extra). Pending invitations do not use a seat." label="About seats" /></span></th>
-              <th><span class="bo-thtip">Onboarding <InfoTip :text="ONB_TIP" label="About onboarding" /></span></th>
               <th>Owner</th>
               <th class="bo-act">Actions</th>
             </tr>
@@ -281,7 +289,7 @@ const actTone = e => ({ bad: 'bad', ok: 'ok', warn: 'warn', info: 'info' })[e.to
               </td>
               <td class="nowrap">
                 <div style="font-weight: 600"><i class="bo-dot" :style="{ background: planColor(w.plan) }"></i>{{ w.plan }}</div>
-                <div class="bo-sub2">{{ w.interval }}</div>
+                <div class="bo-sub2">{{ w.interval }} · {{ renewalLabel(w, w.access) }}</div>
               </td>
               <td class="nowrap">
                 <span class="bo-pill" :class="toneOf(w)">{{ w.access }}</span>
@@ -295,12 +303,6 @@ const actTone = e => ({ bad: 'bad', ok: 'ok', warn: 'warn', info: 'info' })[e.to
                 </template>
                 <span v-else class="bo-hint">—</span>
               </td>
-              <td class="nowrap">
-                <div>{{ w.onboarding.step >= 4 ? 'Completed' : `Step ${w.onboarding.step} of 4` }}</div>
-                <div class="bo-sub2" :style="onbState(w) === 'stalled' ? { color: 'var(--bo-warn-text, #8a5a00)' } : null">
-                  {{ w.onboarding.step >= 4 ? 'Since ' + fmtDate(w.since) : onbState(w) === 'stalled' ? `Stalled ${w.onboarding.stalled} days` : ONBOARDING_STEPS[w.onboarding.step] + ' next' }}
-                </div>
-              </td>
               <td style="min-width: 170px">
                 <div>{{ w.owner }}</div>
                 <div class="bo-sub2">{{ w.email }}</div>
@@ -313,7 +315,7 @@ const actTone = e => ({ bad: 'bad', ok: 'ok', warn: 'warn', info: 'info' })[e.to
         </table>
         <div v-if="!paged.length" class="bo-empty">
           <div style="font-weight: 600; color: var(--bo-text)">No workspaces match these filters.</div>
-          <div style="margin: 4px 0 12px">Try another status, onboarding stage or search.</div>
+          <div style="margin: 4px 0 12px">Try another status, filter or search.</div>
           <button class="bo-btn" @click="clearFilters">Clear filters</button>
         </div>
       </div>

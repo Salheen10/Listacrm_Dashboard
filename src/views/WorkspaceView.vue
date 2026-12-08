@@ -8,12 +8,14 @@ import { money, fmtDate, fmtDateTime } from '../utils/format'
 import InfoTip from '../components/InfoTip.vue'
 import BoDialog from '../components/BoDialog.vue'
 import RowMenu from '../components/RowMenu.vue'
+import PhoneInput from '../components/PhoneInput.vue'
+import { COUNTRIES, countryByCode } from '../data/enterprise'
 import { planById } from '../data/catalog'
-import { subTone, subNote, ago, seatLevel, entitlements, daysFrom, TODAY } from '../data/subscriptions'
-import { ONBOARDING_STEPS, SUSPEND_REASONS, CANCEL_REASONS, ROLES, ROLE_HELP } from '../data/customers'
+import { subTone, subNote, ago, seatLevel, entitlements, daysFrom, addDays, TODAY, SUB_EVENTS, RENEWALS, renewalOf, renewalLabel } from '../data/subscriptions'
+import { SUSPEND_REASONS, CANCEL_REASONS, ROLES, ROLE_HELP } from '../data/customers'
 import { useIdxStore } from '../store/idx'
 import { siteState, statusOf, isPaid, MLS } from '../data/idx'
-import { usageOf, systemEvents, milestones, MILESTONES, CATEGORIES, LEVELS, LEVEL_TONE, ACTORS, OPERATOR_EVENTS } from '../data/usage'
+import { usageOf, systemEvents, milestones, MILESTONES, CATEGORIES, LEVELS, LEVEL_TONE, ACTORS, OPERATOR_EVENTS, SUB_EVENT_NAMES } from '../data/usage'
 
 const cs = useCustomersStore()
 const idx = useIdxStore()
@@ -28,7 +30,7 @@ const members = computed(() => (w.value ? cs.membersOf(w.value.id) : []))
 const invoices = computed(() => (w.value ? cs.invoicesOf(w.value.id) : []))
 // Nobody can sign in to a suspended workspace, so member activity stops at the suspension (same rule as Users & Engagement)
 const suspendedFor = computed(() => (w.value?.suspension ? Math.max(0, Math.round((Date.parse(TODAY + 'T23:59') - Date.parse(w.value.suspension.at)) / 60000)) : 0))
-const failNote = computed(() => (w.value?.status === 'Past due' ? `Card declined · retry ${fmtDate(w.value.nextRetry)}` : w.value?.status === 'Grace period' ? `Retries exhausted · access until ${fmtDate(w.value.endsAt)}` : 'Card declined'))
+const failNote = computed(() => (w.value?.status === 'Grace period' ? (w.value.nextRetry ? `Card declined · retry ${fmtDate(w.value.nextRetry)}` : `Retries done · access until ${fmtDate(w.value.endsAt)}`) : 'Card declined'))
 const activeMembers = computed(() => members.value.filter(m => m.status === 'Active'))
 const freeSeats = computed(() => Math.max(0, w.value.seats.paid - activeMembers.value.length))
 
@@ -39,7 +41,7 @@ const kpis = computed(() => {
   const base = x.interval === 'Annual' ? Math.round(plan.annualPrice / 12) : plan.price
   return [
     { label: 'MRR', value: money(x.mrr), sub: x.mrr ? `${money(base)} plan${x.listMrr - base > 0 ? ' + ' + money(x.listMrr - base) + ' add-ons and seats' : ''}` : 'Not billed', help: 'Monthly recurring revenue from this workspace: plan price plus paid add-ons and extra seats. Annual plans count as one twelfth. Cancelled workspaces are $0.' },
-    { label: 'Lifetime revenue', value: money(x.lifetime), sub: `${invoices.value.filter(i => i.status === 'Paid').length} paid invoices`, help: 'Everything this workspace has paid since it joined. Payments are not refundable.' },
+    { label: 'Lifetime revenue', value: money(x.lifetime), sub: `Since ${fmtDate(x.since)}`, help: 'Everything this workspace has paid since it joined. Payments are not refundable. The Billing tab lists the latest invoices.' },
     { label: 'Seats', value: `${activeMembers.value.length} / ${x.seats.paid}`, sub: `${x.seats.included} included${x.extra ? ' + ' + x.extra + ' extra' : ''} · ${freeSeats.value} free`, help: 'Members using a seat out of seats paid for. Invitations that are not accepted yet do not use a seat.' },
     { label: 'Leads', value: x.crm.leads.toLocaleString(), sub: `${x.crm.deals} active deals`, help: 'Leads and active deals in this workspace’s CRM. Read from the CRM; operators cannot change them here.' },
     { label: 'Closed deal value', value: short(x.crm.closedValue), sub: `${x.crm.listings} listings`, help: 'Total sale price of deals marked Closed in this workspace’s CRM, and its listings count.' }
@@ -64,14 +66,14 @@ const banner = computed(() => {
   const x = w.value
   if (x.access === 'Suspended') return { tone: 'bad', text: `Suspended on ${fmtDate(x.suspension.at)} by ${x.suspension.by} · ${x.suspension.reason}. Members cannot sign in. ${x.suspension.note}` }
   if (x.cancellation) return { tone: 'warn', text: `Cancellation scheduled for ${fmtDate(x.renews)} · ${x.cancellation.reason}. Full access until then.` }
-  if (x.status === 'Past due') return { tone: 'warn', text: `Payment failed. ${subNote(x)}. The workspace keeps full access while retries run.` }
-  if (x.status === 'Grace period') return { tone: 'bad', text: `Payment retries are exhausted. Access continues until ${fmtDate(x.endsAt)}, then the workspace is suspended.` }
+  if (x.status === 'Grace period') return { tone: 'warn', text: x.nextRetry ? `Payment failed, so the workspace is in its grace period. Next retry ${fmtDate(x.nextRetry)}; full access until ${fmtDate(x.endsAt)}, then it is suspended.` : `Payment failed and every retry was declined. Full access until ${fmtDate(x.endsAt)}, then the workspace is suspended.` }
   return null
 })
 const subRows = computed(() => {
   const x = w.value
   return [
     ['Plan', `${x.plan} · ${x.interval} · ${money(planById(x.plan).price)}/mo list`],
+    ['Renewal', `${renewalLabel(x, x.access)} · ${RENEWALS.find(r => r[0] === renewalOf(x, x.access))[2]}`],
     ['Billing status', `${x.status}${subNote(x) ? ' · ' + subNote(x) : ''}`],
     [x.status === 'Cancelled' ? 'Ended' : x.renews && daysFrom(x.renews) < 0 ? 'Renewal failed' : 'Next renewal', fmtDate(x.status === 'Cancelled' ? x.endsAt : x.renews)],
     ['Add-ons', x.addons.length || x.extra ? [...x.addons.map(a => a.id), x.extra ? `Extra seat ×${x.extra}` : null].filter(Boolean).join(' · ') : 'None'],
@@ -104,6 +106,9 @@ const SITE_KPIS = computed(() => [
 ])
 const siteRows = computed(() => sites.value.filter(({ r, site }) => siteFilter.value === 'all' || (siteFilter.value === 'approval' && r.status === 'Admin approval') ||
   (siteFilter.value === 'paid' && isPaid(r)) || (siteFilter.value === 'published' && site.label === 'Published') || (siteFilter.value === 'unpublished' && site.label !== 'Published')))
+// Operators can take a live microsite offline (reason required, then confirm) and restore it later
+const siteAct = site => (site.label === 'Published' ? { key: 'siteDisable', label: 'Disable' } : site.label === 'Disabled' ? { key: 'siteRestore', label: 'Restore' } : null)
+const SITE_REASONS = ['Compliance issue', 'MLS or broker request', 'Copyright or content complaint', 'Security issue', 'Customer request']
 const webRows = computed(() => [
   ['Microsites', siteCounts.value.total ? `${siteCounts.value.total} · ${siteCounts.value.published} published · ${siteCounts.value.notPublished} not published` : 'None yet'],
   ['IDX requests', siteCounts.value.total ? `${siteCounts.value.approval} waiting for admin approval · ${siteCounts.value.paid} paid` : 'None yet'],
@@ -123,11 +128,14 @@ const mFiltered = computed(() => {
     (mRole.value === 'all' || m.role === mRole.value) && (mStatus.value === 'all' || m.status === mStatus.value))
 })
 const mTone = s => ({ Active: 'ok', Deactivated: 'neutral', Invited: 'info', 'Invite expired': 'warn' })[s]
+// Last active: nobody can sign in to a suspended workspace, so activity stops at the suspension
+const lastSeen = m => (m.lastActive == null ? 'Never signed in' : ago(Math.max(m.lastActive, suspendedFor.value)))
 const ROLE_TIP = Object.entries(ROLE_HELP).map(([k, v]) => `${k}: ${v}`).join('\n')
 // Row actions (three dots).
 const memberItems = m => [
   { key: 'email', label: 'Change email', hint: 'Changes the email they sign in with' },
   { key: 'reset', label: 'Reset password', hint: m.status === 'Active' ? 'The CRM emails a reset link' : 'Reactivate the user first', disabled: m.status !== 'Active' },
+  { key: 'sessions', label: 'Sign out all sessions', hint: m.status === 'Active' ? 'Ends every session · password stays the same' : 'Reactivate the user first', disabled: m.status !== 'Active' },
   m.status === 'Active'
     ? { key: 'deactivate', label: 'Deactivate', hint: m.owner ? 'The workspace owner cannot be deactivated' : 'Signs them out and frees the seat', danger: true, disabled: m.owner, sep: true }
     : { key: 'reactivate', label: 'Reactivate', hint: openSeats.value < 1 ? 'No available seat' : 'Uses 1 available seat', disabled: openSeats.value < 1, sep: true }
@@ -162,10 +170,17 @@ const funnel = computed(() => {
   return { sent, accepted: accepted.length, activeWeek: accepted.filter(m => m.lastActive != null && m.lastActive < 7 * 1440).length }
 })
 const fpct = (a, b) => (b ? Math.round((a / b) * 100) : 0)
-const rowAct = (k, m) => { if (k === 'reactivate') reactivateMember(m); else openDlg(k, { member: m, newEmail: '', note: '' }) }
+const rowAct = (k, m) => { if (k === 'reactivate') reactivateMember(m); else openDlg(k, { member: m, newEmail: '', note: '', reason: '' }) }
 
 /* ---------- Usage (BRD Usage Tracking: counters for the last 30 days, never one row per action) ---------- */
 const usage = computed(() => (w.value ? usageOf(w.value, members.value) : null))
+const UNPAID = ['Failed']
+const outstanding = computed(() => invoices.value.filter(i => UNPAID.includes(i.status)).reduce((t, i) => t + i.total, 0))
+// IDX tokens last a year from the first paid request; SSL certificates renew every 90 days from going live
+const nextCycle = (from, days) => { let d = addDays(from, days); while (daysFrom(d) < 0) d = addDays(d, days); return d }
+const idxToken = computed(() => { const p = sites.value.filter(x => isPaid(x.r)).map(x => x.r.submitted).sort()[0]; return p ? nextCycle(p, 365) : null })
+const customSites = computed(() => sites.value.filter(x => x.r.customDomain && isPaid(x.r)))
+const sslNext = computed(() => customSites.value.filter(x => x.r.microsite.domainState === 'Live' && x.r.microsite.publishedAt).map(x => nextCycle(x.r.microsite.publishedAt.slice(0, 10), 90)).sort()[0] || null)
 const ms = computed(() => (w.value ? milestones(w.value, members.value) : {}))
 const nn = x => (x ?? 0).toLocaleString('en-US')
 // One tile for both connections: shows the one that needs attention first
@@ -184,7 +199,17 @@ const usageGroups = computed(() => {
       { label: 'Active users', value: nn(u.activeUsers.month), sub: `of ${u.activeUsers.seats} seats this month · ${u.activeUsers.week} this week · ${u.activeUsers.day} today` },
       { label: 'Last active', value: u.lastActive == null ? 'Never' : ago(u.lastActive), sub: 'Most recent action by anyone in the workspace' },
       { label: 'Seat utilization', value: `${u.activeUsers.seats ? Math.round((100 * u.activeUsers.users) / u.activeUsers.seats) : 0}%`, sub: `${u.activeUsers.users} active users / ${u.activeUsers.seats} paid seats` },
-      { label: 'Pending invitations', value: nn(pendingInvites.value), sub: `${invites.value.length - pendingInvites.value} expired · see the Invitations tab` }] },
+      { label: 'Pending invitations', value: nn(pendingInvites.value), sub: `${invites.value.length - pendingInvites.value} expired · 0 delivery failed` }] },
+    { title: 'Billing & add-ons', help: 'Invoice Status, Grace Period Status, Add-on Purchase and Add-on Assigned, summed up.', tiles: [
+      { label: 'Payment health', value: outstanding.value ? 'Grace period' : 'Paid up', sub: outstanding.value ? failNote.value : 'No unpaid invoices', tone: outstanding.value ? 'warn' : '' },
+      { label: 'Outstanding amount', value: money(outstanding.value), sub: outstanding.value ? `${invoices.value.filter(i => UNPAID.includes(i.status)).length} unpaid invoice` : 'All invoices paid', tone: outstanding.value ? 'warn' : '' },
+      { label: 'Add-ons in use', value: x.addons.length ? `${x.addons.filter(a => !a.unassigned).length} of ${x.addons.length}` : 'None', sub: x.addons.some(a => a.unassigned) ? 'Bought but not assigned to an agent' : x.addons.length ? x.addons.map(a => a.id).join(' · ') : 'No add-ons bought', tone: x.addons.some(a => a.unassigned) ? 'warn' : '' },
+      { label: 'Next renewal', value: x.status === 'Cancelled' ? 'Ended' : fmtDate(x.renews), sub: x.cancellation || x.status === 'Cancelling' ? 'Will not renew · cancellation scheduled' : `${x.plan} · ${x.interval}` }] },
+    { title: 'Websites & IDX', help: 'Microsite Publish Status, IDX Connection Status, Domain DNS Status and SSL Certificate Status, summed up.', tiles: [
+      { label: 'Microsites live', value: `${siteCounts.value.published} of ${siteCounts.value.total}`, sub: siteCounts.value.total ? 'Published microsites' : 'No microsites yet' },
+      { label: 'IDX connection', value: !hasMls ? 'No IDX add-on' : u.listings.mlsHealthy ? 'Active' : 'Failed', sub: !hasMls || !idxToken.value ? 'Nothing to connect yet' : `Token expires ${fmtDate(idxToken.value)}`, tone: hasMls && !u.listings.mlsHealthy ? 'bad' : idxToken.value && daysFrom(idxToken.value) <= 14 ? 'warn' : '' },
+      { label: 'Custom domain DNS', value: customSites.value.length ? `${customSites.value.filter(c => c.r.microsite.domainState === 'Live').length} of ${customSites.value.length} verified` : 'None', sub: customSites.value.length ? 'Own domains with DNS verified' : 'Microsites use ListaCRM addresses' },
+      { label: 'SSL certificate', value: sslNext.value ? `Renews ${fmtDate(sslNext.value)}` : 'Managed by ListaCRM', sub: sslNext.value ? 'Soonest expiry · renews on its own' : 'No custom domain live', tone: sslNext.value && daysFrom(sslNext.value) <= 14 ? 'warn' : '' }] },
     { title: 'First value', help: 'Milestones from the audit log: Workspace Created, First Login, First Lead Created, First Deal Created.', tiles: MILESTONES.map(([k, l]) => ({ label: l, value: ms.value[k] ? fmtDate(ms.value[k]) : 'Not yet', sub: ms.value[k] ? `${-daysFrom(ms.value[k]) === 0 ? 'Today' : `${-daysFrom(ms.value[k])} days ago`}` : k === 'firstLead' ? 'Offer help importing leads' : k === 'firstDeal' ? 'Pipeline not used yet' : 'No first login yet', tone: ms.value[k] ? '' : 'warn' })) },
     { title: 'Leads & routing', help: 'Lead Created, Lead Assignment Changed, Buyer Profile and Buyer Match Result, counted.', tiles: [
       { label: 'Leads created', value: nn(u.leads.created), sub: 'New leads in the last 30 days' },
@@ -221,46 +246,75 @@ const usageGroups = computed(() => {
 
 /* ---------- Audit log (BRD: Category · Event · Status · Details · Actor · Follow-up · Reference) ---------- */
 const log = computed(() => cs.log.filter(e => e.ws === w.value?.id))
+// Status changes use the sheet's template ("… changed from {Old} to {New}."); the reason has its own column
+const opDetail = (e, m) => {
+  const who = (e.detail || '').split(' · ')[0]
+  if (e.action.endsWith('workspace') && e.from && e.to) return `Workspace status changed from ${e.from} to ${e.to}.${e.detail ? ' ' + e.detail : ''}`
+  if (e.action.endsWith(' user') && e.from && e.to) return `${who} status changed from ${e.from} to ${e.to}.`
+  if (e.action.endsWith('microsite')) return `${e.detail} is now ${m[2]}.`
+  if (e.action.endsWith('seat')) return `Seat ${m[2].toLowerCase()} · ${who}.`
+  return e.detail
+}
 const opEvents = computed(() => log.value.map(e => {
   const m = OPERATOR_EVENTS[e.action] || ['Workspace & Onboarding', e.action, 'Done', 'Success']
-  return { at: e.at, category: m[0], event: m[1], status: m[2], level: m[3], followUp: m[4] || null, actor: e.actor, actorType: 'Operator', detail: e.detail, ref: null }
+  return { at: e.at, category: m[0], event: m[1], status: m[2], level: m[3], followUp: m[4] || null, actor: e.actor, actorType: 'Operator', detail: opDetail(e, m), reason: e.reason || null, ref: e.ref || null }
 }))
-const idxEvents = computed(() => (w.value ? idx.ofWorkspace(w.value.id).flatMap(r => r.history.map(h => ({
-  at: h.at, category: 'IDX / MLS & Verification', event: 'IDX Request Status',
-  status: h.kind === 'submitted' ? 'Submitted' : h.kind === 'rejected' ? 'Rejected' : h.kind === 'undo' ? 'Change undone' : h.to,
-  level: h.kind === 'rejected' ? 'Failed' : h.to === 'Published' ? 'Success' : 'Pending',
-  actor: h.by, actorType: h.kind === 'submitted' || members.value.some(m => m.name === h.by) ? 'User' : 'Operator',
-  detail: h.kind === 'submitted' ? `IDX request for ${r.domain} was submitted.` : `IDX request for ${r.domain} moved to ${h.kind === 'rejected' ? 'Rejected' : h.to}${h.from ? ` (was ${h.from})` : ''}.${h.note ? ' ' + h.note : ''}`,
-  ref: r.id, followUp: h.kind === 'rejected' ? 'Rejected request — CS to review' : null
-}))) : []))
-const siteEvents = computed(() => sites.value.filter(x => x.site.label === 'Published' && x.r.microsite.publishedAt).map(x => ({
+// IDX requests use the sheet's request statuses; the detailed step stays in the details
+const idxStatus = h => (h.kind === 'submitted' ? ['Submitted', 'Pending'] : h.kind === 'rejected' || h.to === 'Revoked' ? ['Cancelled', 'Failed'] : h.to === 'Published' ? ['Completed', 'Success'] : h.to === 'On hold' ? ['In Progress', 'Warning'] : ['In Progress', 'Pending'])
+const idxActor = by => (by === 'System' ? 'System' : by.endsWith('(workspace owner)') || members.value.some(m => m.name === by) ? 'User' : 'Operator')
+const idxEvents = computed(() => (w.value ? idx.ofWorkspace(w.value.id).flatMap(r => r.history.map(h => {
+  const [status, level] = idxStatus(h)
+  return {
+    at: h.at, category: 'IDX / MLS & Verification', event: 'IDX Request Status', status, level,
+    actor: h.by.replace(' (workspace owner)', ''), actorType: idxActor(h.by),
+    detail: h.kind === 'submitted' ? `IDX request for ${r.domain} is Submitted.` : `IDX request for ${r.domain} is ${status}. Step: ${h.from ? h.from + ' → ' : ''}${h.kind === 'rejected' ? 'Rejected' : h.to}${h.kind === 'undo' ? ' (undo)' : ''}.`,
+    reason: h.kind !== 'submitted' && h.note ? h.note : null,
+    ref: r.id, followUp: status === 'Cancelled' ? 'Cancelled request — CS to review' : h.to === 'On hold' ? 'On hold — check what is missing' : null
+  }
+})) : []))
+const siteEvents = computed(() => sites.value.filter(x => x.r.microsite.published && x.r.microsite.publishedAt).map(x => ({
   at: x.r.microsite.publishedAt.length > 10 ? x.r.microsite.publishedAt : x.r.microsite.publishedAt + 'T10:00', category: 'Microsite, Domain & SSL', event: 'Microsite Publish Status', status: 'Published', level: 'Success',
   actor: w.value.owner || 'Owner', actorType: 'User', detail: `Microsite ${x.r.domain} is now Published.`, ref: x.r.id, followUp: null
 })))
-const auditAll = computed(() => (w.value ? [...systemEvents(w.value, members.value, invoices.value, usage.value), ...opEvents.value, ...idxEvents.value, ...siteEvents.value] : []).sort((a, b) => (a.at < b.at ? 1 : -1)))
+// Subscription and add-on events from Subscriptions, with the sheet's names. Invoice and grace-period events and
+// scheduled downgrades already come from systemEvents, so they are left out here.
+const SUB_SKIP = e => e.type === 'Invoice status' || e.type === 'Grace period' || (e.type === 'Plan change' && e.result === 'Downgrade scheduled')
+const subEvents = computed(() => (w.value ? SUB_EVENTS.filter(e => e.ws === w.value.id && !SUB_SKIP(e)).map(e => ({
+  at: e.at, category: e.type.startsWith('Seat') ? 'Users, Roles & Seats' : 'Subscription, Billing & Add-ons', event: SUB_EVENT_NAMES[e.type] || e.type,
+  status: e.result.replace(/\b\w/g, c => c.toUpperCase()), level: e.tone === 'bad' ? 'Failed' : e.tone === 'warn' || e.tone === 'purple' ? 'Warning' : 'Success',
+  actor: e.actor, actorType: e.actor === 'Stripe' ? 'Provider' : e.actor === 'System' ? 'System' : 'User', detail: e.details.split(' · Reason: ')[0] + '.',
+  reason: e.details.includes(' · Reason: ') ? e.details.split(' · Reason: ')[1] : null, ref: e.id, followUp: e.follow ? 'Billing or retention follow-up' : null
+})) : []))
+// Source: where the event came from (sheet column)
+const SOURCE = { Operator: 'Backoffice', User: 'CRM', System: 'ListaCRM' }
+const auditAll = computed(() => (w.value ? [...systemEvents(w.value, members.value, invoices.value, usage.value), ...opEvents.value, ...idxEvents.value, ...siteEvents.value, ...subEvents.value] : [])
+  .map(e => ({ reason: null, ...e, source: e.source || (e.actorType === 'Provider' ? e.actor : SOURCE[e.actorType] || 'ListaCRM') })).sort((a, b) => (a.at < b.at ? 1 : -1)))
+const aFrom = ref(''), aTo = ref('')
 const aq = ref(''), aWhen = ref('all'), aCat = ref('all'), aLevel = ref('all'), aActor = ref('all'), aFollow = ref(route.query.follow === 'yes' ? 'yes' : 'all'), aMore = ref(aFollow.value !== 'all')
-const AWHEN = [['today', 'Today'], ['7', 'Last 7 days'], ['mtd', 'Month to date'], ['30', 'Last 30 days']]
+const AWHEN = [['today', 'Today'], ['7', 'Last 7 days'], ['mtd', 'Month to date'], ['30', 'Last 30 days'], ['custom', 'Custom range']]
+const aRangeErr = computed(() => (aWhen.value === 'custom' && aFrom.value && aTo.value && aTo.value < aFrom.value ? 'The end date is before the start date.' : ''))
 const inWhen = e => {
   if (aWhen.value === 'all') return true
+  if (aWhen.value === 'custom') { const d = e.at.slice(0, 10); return !!aRangeErr.value || ((!aFrom.value || d >= aFrom.value) && (!aTo.value || d <= aTo.value)) }
   if (aWhen.value === 'mtd') return e.at.slice(0, 7) === TODAY.slice(0, 7)
   const d = -daysFrom(e.at.slice(0, 10))
   return aWhen.value === 'today' ? d === 0 : d <= +aWhen.value
 }
 const auditRows = computed(() => {
   const t = aq.value.trim().toLowerCase()
-  return auditAll.value.filter(e => (!t || `${e.event} ${e.status} ${e.detail} ${e.actor} ${e.ref || ''}`.toLowerCase().includes(t)) && inWhen(e) &&
+  return auditAll.value.filter(e => (!t || `${e.event} ${e.status} ${e.detail} ${e.actor} ${e.reason || ''} ${e.source} ${e.ref || ''}`.toLowerCase().includes(t)) && inWhen(e) &&
     (aCat.value === 'all' || e.category === aCat.value) && (aLevel.value === 'all' || e.level === aLevel.value) &&
     (aActor.value === 'all' || e.actorType === aActor.value) && (aFollow.value === 'all' || (aFollow.value === 'yes') === !!e.followUp))
 })
 const aMoreCount = computed(() => [aActor, aFollow].filter(r => r.value !== 'all').length)
 const aHas = computed(() => !!aq.value || [aWhen, aCat, aLevel, aActor, aFollow].some(r => r.value !== 'all'))
-const aClear = () => { aq.value = ''; aWhen.value = aCat.value = aLevel.value = aActor.value = aFollow.value = 'all' }
+const aClear = () => { aq.value = aFrom.value = aTo.value = ''; aWhen.value = aCat.value = aLevel.value = aActor.value = aFollow.value = 'all' }
 const followUps = computed(() => auditAll.value.filter(e => e.followUp))
 const openFollowUps = () => { aClear(); aFollow.value = 'yes'; aMore.value = true; tab.value = 'audit' }
 const LEVEL_TIP = LEVELS.map(([l, h]) => `${l}: ${h}`).join('\n')
 const ACTOR_TIP = ACTORS.map(([l, h]) => `${l}: ${h}`).join('\n')
 const aPage = ref(1), A_PER = 15
-watch([aq, aWhen, aCat, aLevel, aActor, aFollow], () => (aPage.value = 1))
+watch([aq, aWhen, aFrom, aTo, aCat, aLevel, aActor, aFollow], () => (aPage.value = 1))
 const aPages = computed(() => Math.max(1, Math.ceil(auditRows.value.length / A_PER)))
 const auditPage = computed(() => auditRows.value.slice((aPage.value - 1) * A_PER, aPage.value * A_PER))
 const latest = computed(() => auditAll.value.slice(0, 4))
@@ -294,17 +348,17 @@ onMounted(async () => {
 onBeforeUnmount(() => { document.removeEventListener('click', onDoc); clearTimeout(tt) })
 
 /* ---------- Dialogs ---------- */
-const dlg = ref(null) // 'suspend' | 'reactivate' | 'cancel' | 'edit' | 'invite' | 'email' | 'reset' | 'deactivate'
+const dlg = ref(null) // 'suspend' | 'reactivate' | 'cancel' | 'edit' | 'invite' | 'email' | 'reset' | 'sessions' | 'deactivate' | 'siteDisable' | 'siteRestore'
 const form = ref({})
 const tried = ref(false)
 // Suspend, cancel, invite and change email have a second step that shows what will happen before it is done
-const NEEDS_CONFIRM = ['suspend', 'cancel', 'invite', 'email']
+const NEEDS_CONFIRM = ['suspend', 'cancel', 'invite', 'email', 'siteDisable']
 const step = ref('form')
 const openDlg = (k, extra = {}) => {
   menu.value = false; tried.value = false; step.value = 'form'
   if (k === 'email') cs.seedAll() // the new email must be unique across every workspace
   const x = w.value
-  form.value = k === 'edit' ? { name: x.name, email: x.email, city: x.city, tags: (x.tags || []).join(', ') }
+  form.value = k === 'edit' ? { name: x.name, email: x.email, city: x.city, tags: (x.tags || []).join(', '), logo: x.logo, logoErr: '', country: x.country, timezone: x.timezone, phone: x.phone || '', phoneCountry: x.phoneCountry }
     : k === 'invite' ? { email: '', role: w.value.type === 'Solo agent' ? 'Solo Agent' : 'Team Member', team: members.value[0]?.team || '' }
     : k === 'cancel' ? { reason: '', details: '', when: 'end' }
     : k === 'suspend' ? { reason: '', note: '' } : { ...extra }
@@ -315,7 +369,12 @@ const errors = computed(() => {
   const f = form.value, e = {}
   if (dlg.value === 'suspend') { if (!f.reason) e.reason = 'Choose a reason.'; if (!f.note?.trim()) e.note = 'Add a note so the next operator knows what to fix.' }
   if (dlg.value === 'cancel' && !f.reason) e.reason = 'Choose a reason.'
-  if (dlg.value === 'edit') { if (!f.name?.trim()) e.name = 'Enter the workspace name.'; if (!emailOk(f.email || '')) e.email = 'Enter a valid email.' }
+  if (dlg.value === 'edit') {
+    if (!f.name?.trim()) e.name = 'Enter the workspace name.'
+    if (!emailOk(f.email || '')) e.email = 'Enter a valid email.'
+    if (f.phone && f.phone.replace(/\D/g, '').length < 7) e.phone = 'Enter a full phone number, or leave it empty.'
+  }
+  if (dlg.value === 'siteDisable' && !f.reason) e.reason = 'Choose a reason.'
   if (dlg.value === 'invite') {
     if (openSeats.value < 1) e.seats = 'No available seats. The owner buys a seat or frees one first.'
     if (!emailOk(f.email || '')) e.email = 'Enter a valid email.'
@@ -344,14 +403,37 @@ const submit = () => {
   if (k === 'suspend') { cs.suspend(x.id, f.reason, f.note.trim()); flash('Workspace suspended', `${x.name} · members are signed out.`) }
   if (k === 'reactivate') { const s = cs.reactivate(x.id); flash('Workspace reactivated', 'Members can sign in again.', () => cs.restoreSuspension(s)) }
   if (k === 'cancel') { cs.cancel(x.id, f.reason, f.details.trim(), f.when); flash('Cancellation scheduled', `Renewal is off. Access ends ${fmtDate(x.renews)}.`, () => cs.undoCancel(x.id)) }
-  if (k === 'edit') { const tags = f.tags.split(',').map(t => t.trim()).filter(Boolean); const ok = cs.editProfile(x.id, { name: f.name.trim(), email: f.email.trim(), city: f.city.trim(), tags }); flash(ok ? 'Profile saved' : 'Nothing changed', ok ? 'Written to the audit log.' : '') }
+  if (k === 'edit') { const tags = f.tags.split(',').map(t => t.trim()).filter(Boolean); const ok = cs.editProfile(x.id, { name: f.name.trim(), email: f.email.trim(), city: f.city.trim(), tags, logo: f.logo, country: f.country, timezone: f.timezone, phone: f.phone.trim(), phoneCountry: f.phoneCountry }); flash(ok ? 'Profile saved' : 'Nothing changed', ok ? 'Written to the audit log.' : '') }
   if (k === 'invite') { cs.invite(x.id, f.email.trim(), f.role, f.team); flash('Invitation requested', `The CRM emails ${f.email.trim()}. The link expires in 7 days.`) }
   if (k === 'email') { const undo = cs.changeEmail(x.id, f.member.id, f.newEmail.trim(), f.note.trim()); flash('Email changed', `${f.member.name} now signs in with ${f.newEmail.trim()}. The CRM emails both addresses.`, undo) }
   if (k === 'resend') { cs.resendInvite(x.id, f.member.id); flash('Invitation resent', `The CRM emails ${f.member.email} a new link. It expires in 7 days.`) }
   if (k === 'reset') { cs.resetPassword(x.id, f.member.id); flash('Reset link requested', `The CRM emails ${f.member.email}.`) }
-  if (k === 'deactivate') { cs.setMemberStatus(x.id, f.member.id, 'Deactivated'); flash('Member deactivated', `${f.member.name} can no longer sign in. Their seat is free.`, () => cs.setMemberStatus(x.id, f.member.id, 'Active')) }
+  if (k === 'deactivate') { cs.setMemberStatus(x.id, f.member.id, 'Deactivated', f.reason.trim()); flash('Member deactivated', `${f.member.name} can no longer sign in. Their seat is free.`, () => cs.setMemberStatus(x.id, f.member.id, 'Active', 'Undo of deactivation')) }
+  if (k === 'sessions') { cs.signOutSessions(x.id, f.member.id, f.reason.trim()); flash('Signed out everywhere', `${f.member.name} must sign in again on every device. Their password did not change.`) }
+  if (k === 'siteDisable') {
+    const why = f.note.trim() ? `${f.reason} · ${f.note.trim()}` : f.reason, undo = idx.setSiteDisabled(f.r.id, true, why)
+    cs.microsite(x.id, f.r.id, f.r.domain, true, why)
+    flash('Microsite disabled', `${f.r.domain} is offline for visitors. Restore it from this tab.`, () => { undo(); cs.microsite(x.id, f.r.id, f.r.domain, false, 'Undo of disable') })
+  }
+  if (k === 'siteRestore') {
+    const before = f.r.microsite.disabled, why = f.reason.trim() || 'Issue resolved'
+    idx.setSiteDisabled(f.r.id, false)
+    cs.microsite(x.id, f.r.id, f.r.domain, false, why)
+    flash('Microsite restored', `${f.r.domain} is live again.`, () => { idx.setSiteDisabled(f.r.id, true, before.reason); cs.microsite(x.id, f.r.id, f.r.domain, true, 'Undo of restore') })
+  }
 }
 const reactivateMember = m => { cs.setMemberStatus(w.value.id, m.id, 'Active'); flash('Member reactivated', `${m.name} uses a seat again.`, () => cs.setMemberStatus(w.value.id, m.id, 'Deactivated')) }
+// Profile: timezone list and logo upload (PNG, JPG or SVG up to 1 MB, kept as a data URL in this prototype)
+const TIMEZONES = [['America/New_York', 'Eastern (ET)'], ['America/Chicago', 'Central (CT)'], ['America/Denver', 'Mountain (MT)'], ['America/Phoenix', 'Arizona (MST)'], ['America/Los_Angeles', 'Pacific (PT)'], ['America/Anchorage', 'Alaska (AKT)'], ['Pacific/Honolulu', 'Hawaii (HT)'], ['Europe/London', 'London (GMT/BST)'], ['Asia/Dubai', 'Dubai (GST)'], ['Africa/Cairo', 'Cairo (EET)']]
+const tzLabel = id => (TIMEZONES.find(t => t[0] === id) || [id, id])[1]
+const initials = n => (n || '').split(/\s+/).filter(Boolean).map(x => x[0]).slice(0, 2).join('').toUpperCase()
+const onLogo = ev => {
+  const file = ev.target.files?.[0]; ev.target.value = ''
+  if (!file) return
+  if (!/^image\/(png|jpeg|svg\+xml)$/.test(file.type)) { form.value.logoErr = 'Use a PNG, JPG or SVG file.'; return }
+  if (file.size > 1024 * 1024) { form.value.logoErr = 'The logo must be 1 MB or smaller.'; return }
+  const rd = new FileReader(); rd.onload = () => { form.value.logo = rd.result; form.value.logoErr = '' }; rd.readAsDataURL(file)
+}
 const cancelInvite = m => { const r = cs.cancelInvite(w.value.id, m.id); flash('Invitation cancelled', m.email, () => cs.restoreInvite(w.value.id, r)) }
 </script>
 
@@ -369,13 +451,16 @@ const cancelInvite = m => { const r = cs.cancelInvite(w.value.id, m.id); flash('
     <div class="bo-between" style="align-items: flex-end">
       <div style="flex: 1 1 360px" class="bo-stack">
         <div class="bo-crumbs"><RouterLink :to="{ name: 'customers' }">← All customers</RouterLink></div>
-        <h1 class="bo-h1" style="margin: 0">{{ w.name }}</h1>
+        <div class="bo-rowflex" style="gap: 12px; flex-wrap: nowrap">
+          <span class="ws-logo" aria-hidden="true"><img v-if="w.logo" :src="w.logo" alt="" /><template v-else>{{ initials(w.name) }}</template></span>
+          <h1 class="bo-h1" style="margin: 0">{{ w.name }}</h1>
+        </div>
         <div class="bo-rowflex" style="gap: 10px">
           <span style="font-weight: 600"><i class="bo-dot" :style="{ background: planColor(w.plan) }"></i>{{ w.plan }}</span><span class="bo-hint">· {{ w.interval }}</span>
           <span class="bo-pill" :class="tone">{{ w.access }}</span>
           <span v-for="t in w.tags" :key="t" class="bo-tag sm">{{ t }}</span>
         </div>
-        <div class="bo-sub">{{ w.type }} · {{ w.city }} · Owner {{ w.owner }} · {{ w.email }} · Joined {{ fmtDate(w.since) }} · ID {{ w.id }}</div>
+        <div class="bo-sub">{{ w.type }} · {{ w.city }}, {{ countryByCode(w.country)?.name || w.country }} · {{ tzLabel(w.timezone) }} · Owner {{ w.owner }} · {{ w.email }}<template v-if="w.phone"> · {{ countryByCode(w.phoneCountry)?.dial }} {{ w.phone }}</template> · Joined {{ fmtDate(w.since) }} · ID {{ w.id }}</div>
       </div>
       <div class="bo-rowflex">
         <button class="bo-btn" @click="openDlg('edit')">Edit profile</button>
@@ -420,18 +505,6 @@ const cancelInvite = m => { const r = cs.cancelInvite(w.value.id, m.id); flash('
             <RouterLink class="bo-link" :to="{ name: 'subscriptions', query: { tab: 'list' } }">Open in Subscriptions</RouterLink>
           </div>
           <div class="bo-kv" v-for="[k, v] in subRows" :key="k"><span>{{ k }}</span><strong>{{ v }}</strong></div>
-        </section>
-        <section class="bo-card bo-pad bo-stack">
-          <h2 class="bo-h2 bo-thtip">Onboarding · {{ Math.min(w.onboarding.step, 4) }} of 4 steps done <InfoTip text="The four steps every new workspace goes through. Stalled means no step was done for 7 days or more." label="About onboarding" /></h2>
-          <div class="bo-tl">
-            <div v-for="(s, i) in ONBOARDING_STEPS" :key="s" class="bo-tl-item">
-              <i class="bo-tl-dot" :class="i < w.onboarding.step ? 'ok' : i === w.onboarding.step && w.onboarding.stalled >= 7 ? 'warn' : 'neutral'"></i>
-              <div class="bo-between" style="flex: 1">
-                <span>{{ s }}</span>
-                <span class="bo-hint">{{ i < w.onboarding.step ? 'Done' : i === w.onboarding.step ? (w.onboarding.stalled >= 7 ? `Stalled ${w.onboarding.stalled} days` : 'Next') : 'Not started' }}</span>
-              </div>
-            </div>
-          </div>
         </section>
       </div>
       <div class="bo-stack" style="gap: 16px">
@@ -518,7 +591,7 @@ const cancelInvite = m => { const r = cs.cancelInvite(w.value.id, m.id); flash('
       </div>
       <div class="bo-tablewrap">
         <table class="bo-table roomy dense">
-          <thead><tr><th>Member</th><th><span class="bo-thtip">Role <InfoTip :text="ROLE_TIP" label="What each role can do" /></span></th><th>Status</th><th>Seat</th><th>Team</th><th>Joined</th><th class="bo-act">Actions</th></tr></thead>
+          <thead><tr><th>Member</th><th><span class="bo-thtip">Role <InfoTip :text="ROLE_TIP" label="What each role can do" /></span></th><th>Status</th><th>Seat</th><th>Team</th><th>Joined</th><th>Last active</th><th class="bo-act">Actions</th></tr></thead>
           <tbody>
             <tr v-for="m in mFiltered" :key="m.id">
               <td style="min-width: 180px"><div style="font-weight: 600">{{ m.name }}</div><div class="bo-sub2">{{ m.email }}</div></td>
@@ -527,6 +600,7 @@ const cancelInvite = m => { const r = cs.cancelInvite(w.value.id, m.id); flash('
               <td>{{ m.seat ? 'Yes' : 'No' }}</td>
               <td class="nowrap">{{ m.team }}</td>
               <td class="nowrap">{{ m.joined ? fmtDate(m.joined) : '—' }}</td>
+              <td class="nowrap">{{ lastSeen(m) }}</td>
               <td class="bo-act">
                 <RowMenu :label="`Actions for ${m.name}`" :title="m.owner ? `${m.name} · Owner` : m.name" :items="memberItems(m)" @select="k => rowAct(k, m)" />
               </td>
@@ -553,9 +627,12 @@ const cancelInvite = m => { const r = cs.cancelInvite(w.value.id, m.id); flash('
 
       <div class="bo-card">
         <div class="bo-pad bo-stack" style="padding-bottom: 14px">
-          <div>
-            <h2 class="bo-h2">Pending invitations <span class="bo-hint" style="font-weight: 400">· {{ iFiltered.length }} of {{ invites.length }}</span></h2>
-            <div class="bo-hint">{{ pendingInvites }} waiting and holding a seat · newest first · the CRM sends the invitation email</div>
+          <div class="bo-between">
+            <div>
+              <h2 class="bo-h2">Pending invitations <span class="bo-hint" style="font-weight: 400">· {{ iFiltered.length }} of {{ invites.length }}</span></h2>
+              <div class="bo-hint">{{ pendingInvites }} waiting and holding a seat · newest first · the CRM sends the invitation email</div>
+            </div>
+            <button class="bo-btn" :disabled="!!inviteBlock" :title="inviteBlock" @click="openDlg('invite')">Invite user</button>
           </div>
           <div class="bo-filters">
             <div class="bo-fsearch">
@@ -596,8 +673,9 @@ const cancelInvite = m => { const r = cs.cancelInvite(w.value.id, m.id); flash('
           </table>
           <div v-if="!iFiltered.length" class="bo-empty">
             <div style="font-weight: 600; color: var(--bo-text)">{{ invites.length ? 'No invitations match these filters.' : 'No pending invitations.' }}</div>
-            <div v-if="!invites.length">Invite a user to add them to this workspace.</div>
+            <div v-if="!invites.length">{{ inviteBlock || 'Invite a user to add them to this workspace.' }}</div>
             <button v-if="iHas" class="bo-btn" style="margin-top: 12px" @click="iClear">Clear filters</button>
+            <button v-else-if="!invites.length && !inviteBlock" class="bo-btn" style="margin-top: 12px" @click="openDlg('invite')">Invite user</button>
           </div>
         </div>
       </div>
@@ -621,7 +699,7 @@ const cancelInvite = m => { const r = cs.cancelInvite(w.value.id, m.id); flash('
           <div class="bo-pad bo-between" style="padding-bottom: 14px">
             <div>
               <h2 class="bo-h2">Microsites <span class="bo-hint" style="font-weight: 400">· {{ siteRows.length }} of {{ sites.length }}</span></h2>
-              <div class="bo-hint">Publishing needs the IDX request IDX compliant and paid, and the domain verified. The agent publishes from Site Builder.</div>
+              <div class="bo-hint">Publishing needs the IDX request IDX compliant and paid, and the domain verified. The agent publishes from Site Builder. Operators can disable a live microsite, with a reason, and restore it.</div>
             </div>
             <div class="bo-rowflex">
               <button class="bo-btn" :disabled="siteFilter === 'all'" @click="siteFilter = 'all'">Show all</button>
@@ -639,6 +717,7 @@ const cancelInvite = m => { const r = cs.cancelInvite(w.value.id, m.id); flash('
                 <th>Microsite</th>
                 <th>Submitted</th>
                 <th class="bo-num">Last change</th>
+                <th class="bo-act">Actions</th>
               </tr></thead>
               <tbody>
                 <tr v-for="{ r, site } in siteRows" :key="r.id">
@@ -653,6 +732,10 @@ const cancelInvite = m => { const r = cs.cancelInvite(w.value.id, m.id); flash('
                   <td style="min-width: 200px"><span class="bo-pill" :class="site.tone">{{ site.label }}</span><div class="bo-sub2">{{ site.why }}</div></td>
                   <td class="nowrap">{{ fmtDate(r.submitted) }}</td>
                   <td class="bo-num nowrap">{{ fmtDateTime(r.updated) }}<div class="bo-sub2">{{ r.history[r.history.length - 1].by }}</div></td>
+                  <td class="bo-act">
+                    <button v-if="siteAct(site)" class="bo-btn sm" @click="openDlg(siteAct(site).key, { r, reason: '', note: '' })">{{ siteAct(site).label }}</button>
+                    <span v-else class="bo-hint">—</span>
+                  </td>
                 </tr>
               </tbody>
             </table>
@@ -674,13 +757,16 @@ const cancelInvite = m => { const r = cs.cancelInvite(w.value.id, m.id); flash('
       </div>
       <div class="bo-tablewrap">
         <table class="bo-table roomy dense">
-          <thead><tr><th>Invoice</th><th>Issued</th><th>Due</th><th>Status</th><th class="bo-num">Total</th></tr></thead>
+          <thead><tr><th>Invoice</th><th>Period</th><th>Plan</th><th>Issued</th><th>Due</th><th>Status</th><th><span class="bo-thtip">Paid on <InfoTip text="The date the card payment went through. Failed invoices have no paid date." label="About paid on" /></span></th><th class="bo-num">Total</th></tr></thead>
           <tbody>
             <tr v-for="i in invoices" :key="i.id">
               <td class="bo-mono nowrap">{{ i.id }}</td>
+              <td class="nowrap">{{ fmtDate(i.period[0]) }} – {{ fmtDate(i.period[1]) }}</td>
+              <td class="nowrap">{{ i.plan }}</td>
               <td class="nowrap">{{ fmtDate(i.issued) }}</td>
               <td class="nowrap">{{ fmtDate(i.due) }}</td>
-              <td><span class="bo-pill" :class="i.status === 'Paid' ? 'ok' : 'bad'">{{ i.status }}</span><div v-if="i.status === 'Failed'" class="bo-sub2">{{ failNote }}</div></td>
+              <td><span class="bo-pill" :class="i.status === 'Paid' ? 'ok' : i.status === 'Void' ? 'neutral' : 'bad'">{{ i.status }}</span><div v-if="UNPAID.includes(i.status)" class="bo-sub2">{{ failNote }}</div><div v-else-if="i.type && i.type !== 'Renewal'" class="bo-sub2">{{ i.type }}</div></td>
+              <td class="nowrap">{{ i.paidAt ? fmtDate(i.paidAt) : '—' }}</td>
               <td class="bo-num nowrap" style="font-weight: 600">{{ money(i.total) }}</td>
             </tr>
           </tbody>
@@ -699,12 +785,23 @@ const cancelInvite = m => { const r = cs.cancelInvite(w.value.id, m.id); flash('
         <div class="bo-filters">
           <div class="bo-fsearch">
             <label class="bo-flabel" for="ws-aq">Search</label>
-            <input id="ws-aq" v-model="aq" class="bo-in" type="search" placeholder="Event, details, person or reference" />
+            <input id="ws-aq" v-model="aq" class="bo-in" type="search" placeholder="Event, details, reason, person or reference" />
           </div>
           <div>
             <label class="bo-flabel" for="ws-aw">Date range</label>
             <select id="ws-aw" v-model="aWhen" class="bo-in"><option value="all">All time</option><option v-for="[v, l] in AWHEN" :key="v" :value="v">{{ l }}</option></select>
           </div>
+          <template v-if="aWhen === 'custom'">
+            <div>
+              <label class="bo-flabel" for="ws-afrom">From</label>
+              <input id="ws-afrom" v-model="aFrom" class="bo-in" type="date" :max="TODAY" />
+            </div>
+            <div>
+              <label class="bo-flabel" for="ws-ato">To</label>
+              <input id="ws-ato" v-model="aTo" class="bo-in" :class="{ err: aRangeErr }" type="date" :min="aFrom || undefined" :max="TODAY" />
+              <div v-if="aRangeErr" class="bo-err">{{ aRangeErr }}</div>
+            </div>
+          </template>
           <div>
             <label class="bo-flabel" for="ws-ac">Category</label>
             <select id="ws-ac" v-model="aCat" class="bo-in"><option value="all">All categories</option><option v-for="c in CATEGORIES.filter(c => auditAll.some(e => e.category === c))" :key="c" :value="c">{{ c }} ({{ auditAll.filter(e => e.category === c).length }})</option></select>
@@ -731,7 +828,7 @@ const cancelInvite = m => { const r = cs.cancelInvite(w.value.id, m.id); flash('
       </div>
       <div class="bo-tablewrap">
         <table class="bo-table roomy dense">
-          <thead><tr><th>Date &amp; time</th><th>Event</th><th>Status</th><th>Details</th><th>Actor</th><th>Follow-up</th></tr></thead>
+          <thead><tr><th>Date &amp; time</th><th>Event</th><th>Status</th><th>Details</th><th><span class="bo-thtip">Reason <InfoTip text="Why it happened. Always kept for high-risk changes such as suspension, cancellation, deactivation and microsite takedown." label="About reason" /></span></th><th>Actor</th><th><span class="bo-thtip">Source <InfoTip text="Where the event came from: Backoffice, CRM, ListaCRM (automatic) or a provider such as Stripe or the MLS." label="About source" /></span></th><th>Follow-up</th></tr></thead>
           <tbody>
             <tr v-for="(e, i) in auditPage" :key="i">
               <td style="min-width: 110px">{{ fmtDateTime(e.at) }}</td>
@@ -740,11 +837,13 @@ const cancelInvite = m => { const r = cs.cancelInvite(w.value.id, m.id); flash('
               <td style="min-width: 220px">
                 <div>{{ e.detail }}</div>
                 <div v-if="e.ref" class="bo-sub2">
-                  <RouterLink v-if="e.category.startsWith('IDX') || e.category.startsWith('Microsite')" class="bo-link bo-mono" :to="{ name: 'compliance', query: { view: 'all', id: e.ref.slice(1), panel: 'log' } }">{{ e.ref }}</RouterLink>
+                  <RouterLink v-if="e.ref.startsWith('#') && (e.category.startsWith('IDX') || e.category.startsWith('Microsite'))" class="bo-link bo-mono" :to="{ name: 'compliance', query: { view: 'all', id: e.ref.slice(1), panel: 'log' } }">{{ e.ref }}</RouterLink>
                   <span v-else class="bo-mono">{{ e.ref }}</span>
                 </div>
               </td>
+              <td style="min-width: 140px"><span v-if="e.reason">{{ e.reason }}</span><span v-else class="bo-hint">—</span></td>
               <td style="min-width: 110px"><div>{{ e.actor }}</div><div class="bo-sub2">{{ e.actorType }}</div></td>
+              <td class="nowrap">{{ e.source }}</td>
               <td style="min-width: 150px"><span v-if="e.followUp" class="bo-pill warn">Follow up</span><div v-if="e.followUp" class="bo-sub2">{{ e.followUp }}</div><span v-else class="bo-hint">—</span></td>
             </tr>
           </tbody>
@@ -853,9 +952,33 @@ const cancelInvite = m => { const r = cs.cancelInvite(w.value.id, m.id); flash('
       <div class="bo-stack">
         <div><label class="bo-flabel" for="d-en">Workspace name *</label><input id="d-en" v-model="form.name" class="bo-in" :class="{ err: tried && errors.name }" /><div v-if="tried && errors.name" class="bo-err">{{ errors.name }}</div></div>
         <div><label class="bo-flabel" for="d-ee">Owner email *</label><input id="d-ee" v-model="form.email" class="bo-in" type="email" :class="{ err: tried && errors.email }" /><div v-if="tried && errors.email" class="bo-err">{{ errors.email }}</div></div>
-        <div><label class="bo-flabel" for="d-ec">City</label><input id="d-ec" v-model="form.city" class="bo-in" /></div>
+        <div>
+          <span class="bo-flabel">Logo</span>
+          <div class="bo-rowflex" style="gap: 12px; flex-wrap: nowrap">
+            <span class="ws-logo lg" aria-hidden="true"><img v-if="form.logo" :src="form.logo" alt="" /><template v-else>{{ initials(form.name) }}</template></span>
+            <label class="bo-btn sm" for="d-el">{{ form.logo ? 'Replace logo' : 'Upload logo' }}</label>
+            <input id="d-el" class="ws-file" type="file" accept="image/png,image/jpeg,image/svg+xml" @change="onLogo" />
+            <button v-if="form.logo" class="bo-link" @click="form.logo = null">Remove</button>
+          </div>
+          <div v-if="form.logoErr" class="bo-err">{{ form.logoErr }}</div>
+          <div v-else class="bo-hint" style="margin-top: 4px">PNG, JPG or SVG, up to 1 MB.</div>
+        </div>
+        <div class="ws-2col">
+          <div><label class="bo-flabel" for="d-ec">City</label><input id="d-ec" v-model="form.city" class="bo-in" /></div>
+          <div><label class="bo-flabel" for="d-eco">Country</label><select id="d-eco" v-model="form.country" class="bo-in"><option v-for="c in COUNTRIES" :key="c.code" :value="c.code">{{ c.name }}</option></select></div>
+        </div>
+        <div>
+          <label class="bo-flabel" for="d-etz">Timezone</label>
+          <select id="d-etz" v-model="form.timezone" class="bo-in"><option v-for="[id, l] in TIMEZONES" :key="id" :value="id">{{ l }}</option></select>
+          <div class="bo-hint" style="margin-top: 4px">Dates, reports and reminders in the CRM use this timezone.</div>
+        </div>
+        <div>
+          <label class="bo-flabel" for="d-eph">Phone number</label>
+          <PhoneInput id="d-eph" v-model="form.phone" v-model:country="form.phoneCountry" :invalid="!!(tried && errors.phone)" />
+          <div v-if="tried && errors.phone" class="bo-err">{{ errors.phone }}</div>
+        </div>
         <div><label class="bo-flabel" for="d-et">Tags</label><input id="d-et" v-model="form.tags" class="bo-in" placeholder="Separate with commas, for example: Key account, Annual candidate" /></div>
-        <div class="bo-hint">Only these profile fields change. Plan, seats and billing stay as they are.</div>
+        <div class="bo-hint">Only these profile fields change. Plan, seats, access and billing stay as they are.</div>
       </div>
       <template #footer><button class="bo-btn" @click="dlg = null">Cancel</button><button class="bo-btn pri" @click="submit">Save changes</button></template>
     </BoDialog>
@@ -913,11 +1036,58 @@ const cancelInvite = m => { const r = cs.cancelInvite(w.value.id, m.id); flash('
       <template #footer><button class="bo-btn" @click="dlg = null">Cancel</button><button class="bo-btn pri" :disabled="openSeats < 1" @click="submit">Resend invitation</button></template>
     </BoDialog>
 
-    <BoDialog v-if="dlg === 'reset'" :title="`Reset password for ${form.member.name}?`" :description="`ListaCRM emails ${form.member.email} a link to set a new password. Their current sessions are signed out.`" @close="dlg = null">
+    <BoDialog v-if="dlg === 'reset'" :title="`Reset password for ${form.member.name}?`" :description="`ListaCRM emails ${form.member.email} a link to set a new password. To end their sessions without a new password, use Sign out all sessions.`" @close="dlg = null">
       <template #footer><button class="bo-btn" @click="dlg = null">Cancel</button><button class="bo-btn pri" @click="submit">Send reset link</button></template>
     </BoDialog>
 
+    <BoDialog v-if="dlg === 'sessions'" :title="`Sign ${form.member.name} out everywhere?`" :description="`Every session on every device ends now. ${form.member.name} signs in again with the same password.`" @close="dlg = null">
+      <div>
+        <label class="bo-flabel" for="d-sor">Reason <span class="bo-hint" style="font-weight: 400">(optional)</span></label>
+        <textarea id="d-sor" v-model="form.reason" class="bo-in" rows="2" maxlength="300" placeholder="For example: lost phone or shared device"></textarea>
+        <div class="bo-hint" style="margin-top: 4px">Saved in the audit log.</div>
+      </div>
+      <template #footer><button class="bo-btn" @click="dlg = null">Cancel</button><button class="bo-btn pri" @click="submit">Sign out all sessions</button></template>
+    </BoDialog>
+
+    <BoDialog v-if="dlg === 'siteDisable'" destructive :title="`Disable ${form.r.domain}?`" :description="step === 'confirm' ? 'Check what happens before you disable it.' : 'Visitors see an unavailable page until you restore it. The IDX request and the domain stay as they are.'" @close="dlg = null">
+      <div v-if="step === 'confirm'" class="bo-stack">
+        <div class="bo-warnmsg">{{ form.r.domain }} goes offline for visitors now. The agent can’t publish it again until you restore it.</div>
+        <div class="bo-kv"><span>Microsite</span><span>{{ form.r.domain }}</span></div>
+        <div class="bo-kv"><span>IDX request</span><span>{{ form.r.id }} · stays {{ form.r.status }}</span></div>
+        <div class="bo-kv"><span>Reason</span><span>{{ form.reason }}<template v-if="form.note.trim()"> · {{ form.note.trim() }}</template></span></div>
+        <div class="bo-hint">Written to the audit log with a follow-up. You can undo right after, or restore it later from this tab.</div>
+      </div>
+      <div v-else class="bo-stack">
+        <div>
+          <label class="bo-flabel" for="d-mr">Reason *</label>
+          <select id="d-mr" v-model="form.reason" class="bo-in" :class="{ err: tried && errors.reason }"><option value="" disabled>Choose a reason</option><option v-for="r in SITE_REASONS" :key="r">{{ r }}</option></select>
+          <div v-if="tried && errors.reason" class="bo-err">{{ errors.reason }}</div>
+        </div>
+        <div>
+          <label class="bo-flabel" for="d-mn">Details <span class="bo-hint" style="font-weight: 400">(optional)</span></label>
+          <textarea id="d-mn" v-model="form.note" class="bo-in" rows="2" maxlength="300" placeholder="What is wrong and what the agent needs to fix"></textarea>
+        </div>
+      </div>
+      <template #footer>
+        <template v-if="step === 'confirm'"><button class="bo-btn" @click="step = 'form'">Back</button><button class="bo-btn destructive" @click="submit">Yes, disable microsite</button></template>
+        <template v-else><button class="bo-btn" @click="dlg = null">Cancel</button><button class="bo-btn destructive" @click="submit">Continue</button></template>
+      </template>
+    </BoDialog>
+
+    <BoDialog v-if="dlg === 'siteRestore'" :title="`Restore ${form.r.domain}?`" :description="`Disabled on ${fmtDate(form.r.microsite.disabled.at)} · ${form.r.microsite.disabled.reason}. It goes live again right away.`" @close="dlg = null">
+      <div>
+        <label class="bo-flabel" for="d-mrr">Reason <span class="bo-hint" style="font-weight: 400">(optional)</span></label>
+        <textarea id="d-mrr" v-model="form.reason" class="bo-in" rows="2" maxlength="300" placeholder="For example: the agent fixed the listing photos"></textarea>
+      </div>
+      <template #footer><button class="bo-btn" @click="dlg = null">Cancel</button><button class="bo-btn pri" @click="submit">Restore microsite</button></template>
+    </BoDialog>
+
     <BoDialog v-if="dlg === 'deactivate'" destructive :title="`Deactivate ${form.member.name}?`" description="They are signed out and cannot sign in. Their leads and deals stay in the workspace, and their seat becomes free." @close="dlg = null">
+      <div>
+        <label class="bo-flabel" for="d-dr">Reason <span class="bo-hint" style="font-weight: 400">(optional)</span></label>
+        <textarea id="d-dr" v-model="form.reason" class="bo-in" rows="2" maxlength="300" placeholder="For example: left the brokerage"></textarea>
+        <div class="bo-hint" style="margin-top: 4px">Saved in the audit log.</div>
+      </div>
       <template #footer><button class="bo-btn" @click="dlg = null">Cancel</button><button class="bo-btn destructive" @click="submit">Deactivate</button></template>
     </BoDialog>
 
@@ -936,6 +1106,11 @@ const cancelInvite = m => { const r = cs.cancelInvite(w.value.id, m.id); flash('
 .ws-tile-v { font-size: 17px; font-weight: 600; color: var(--bo-text); font-variant-numeric: tabular-nums; line-height: 1.3; }
 .ws-tile-v.warn { color: var(--bo-warn); }
 .ws-tile-v.bad { color: var(--bo-bad); }
+.ws-logo { width: 40px; height: 40px; border-radius: var(--bo-radius-md); background: var(--bo-primary-soft); color: var(--bo-primary); display: inline-flex; align-items: center; justify-content: center; font-weight: 600; font-size: 14px; overflow: hidden; flex: none; border: 1px solid var(--bo-line); }
+.ws-logo.lg { width: 56px; height: 56px; font-size: 18px; }
+.ws-logo img { width: 100%; height: 100%; object-fit: contain; background: #fff; }
+.ws-file { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.ws-2col { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 @media (max-width: 1100px) { .ws-usage-grid { grid-template-columns: 1fr; } }
 @media (max-width: 900px) { .ws-funnel { grid-template-columns: 1fr; } }
 </style>
