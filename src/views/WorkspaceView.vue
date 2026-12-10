@@ -291,7 +291,7 @@ const SOURCE = { Operator: 'Backoffice', User: 'CRM', System: 'ListaCRM' }
 const auditAll = computed(() => (w.value ? [...systemEvents(w.value, members.value, invoices.value, usage.value), ...opEvents.value, ...idxEvents.value, ...siteEvents.value, ...subEvents.value] : [])
   .map(e => ({ reason: null, ...e, source: e.source || (e.actorType === 'Provider' ? e.actor : SOURCE[e.actorType] || 'ListaCRM') })).sort((a, b) => (a.at < b.at ? 1 : -1)))
 const aFrom = ref(''), aTo = ref('')
-const aq = ref(''), aWhen = ref('all'), aCat = ref('all'), aLevel = ref('all'), aActor = ref('all'), aFollow = ref(route.query.follow === 'yes' ? 'yes' : 'all'), aMore = ref(aFollow.value !== 'all')
+const aq = ref(''), aWhen = ref('all'), aCat = ref('all'), aLevel = ref('all'), aActor = ref('all'), aFollow = ref(route.query.follow === 'yes' ? 'yes' : 'all')
 const AWHEN = [['today', 'Today'], ['7', 'Last 7 days'], ['mtd', 'Month to date'], ['30', 'Last 30 days'], ['custom', 'Custom range']]
 const inWhen = e => inRange(e.at, aWhen.value, aFrom.value, aTo.value, TODAY)
 const auditRows = computed(() => {
@@ -300,11 +300,10 @@ const auditRows = computed(() => {
     (aCat.value === 'all' || e.category === aCat.value) && (aLevel.value === 'all' || e.level === aLevel.value) &&
     (aActor.value === 'all' || e.actorType === aActor.value) && (aFollow.value === 'all' || (aFollow.value === 'yes') === !!e.followUp))
 })
-const aMoreCount = computed(() => [aActor, aFollow].filter(r => r.value !== 'all').length)
 const aHas = computed(() => !!aq.value || [aWhen, aCat, aLevel, aActor, aFollow].some(r => r.value !== 'all'))
 const aClear = () => { aq.value = aFrom.value = aTo.value = ''; aWhen.value = aCat.value = aLevel.value = aActor.value = aFollow.value = 'all' }
 const followUps = computed(() => auditAll.value.filter(e => e.followUp))
-const openFollowUps = () => { aClear(); aFollow.value = 'yes'; aMore.value = true; tab.value = 'audit' }
+const openFollowUps = () => { aClear(); aFollow.value = 'yes'; tab.value = 'audit' }
 const LEVEL_TIP = LEVELS.map(([l, h]) => `${l}: ${h}`).join('\n')
 const ACTOR_TIP = ACTORS.map(([l, h]) => `${l}: ${h}`).join('\n')
 const aPage = ref(1), A_PER = 15
@@ -787,7 +786,6 @@ const cancelInvite = m => { const r = cs.cancelInvite(w.value.id, m.id); flash('
             <div class="bo-flabel bo-thtip"><label for="ws-al">Status</label><InfoTip :text="LEVEL_TIP" label="What each status means" /></div>
             <select id="ws-al" v-model="aLevel" class="bo-in"><option value="all">All statuses</option><option v-for="[l] in LEVELS" :key="l" :value="l">{{ l }} ({{ auditAll.filter(e => e.level === l).length }})</option></select>
           </div>
-          <template v-if="aMore">
             <div>
               <div class="bo-flabel bo-thtip"><label for="ws-aa">Actor</label><InfoTip :text="ACTOR_TIP" label="Who can trigger an event" /></div>
               <select id="ws-aa" v-model="aActor" class="bo-in"><option value="all">Everyone</option><option v-for="[a] in ACTORS" :key="a" :value="a">{{ a }}</option></select>
@@ -796,9 +794,7 @@ const cancelInvite = m => { const r = cs.cancelInvite(w.value.id, m.id); flash('
               <label class="bo-flabel" for="ws-af">Follow-up</label>
               <select id="ws-af" v-model="aFollow" class="bo-in"><option value="all">All</option><option value="yes">Needs follow-up ({{ followUps.length }})</option><option value="no">No follow-up</option></select>
             </div>
-          </template>
           <div class="bo-factions">
-            <button class="bo-btn" :aria-expanded="aMore" @click="aMore = !aMore">{{ aMore ? 'Fewer filters' : 'More filters' }}<span v-if="!aMore && aMoreCount" class="bo-count">{{ aMoreCount }}</span></button>
             <button class="bo-btn" :disabled="!aHas" @click="aClear">Clear filters</button>
           </div>
         </div>

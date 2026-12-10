@@ -95,9 +95,7 @@ const lowAdoption = computed(() => {
 })
 const seatUse = ref('all'), addon = ref('all'), city = ref('all'), sites = ref('all'), cycle = ref('all'), renew = ref('all')
 const RENEW_TIP = RENEWALS.map(r => `${r[1]}: ${r[2]}`).join('\n')
-const showMore = ref(false)
 const CITY_LIST = computed(() => [...new Set(cs.list.map(w => w.city))].sort())
-const moreCount = computed(() => [cycle, renew, addon, sites, city].filter(r => r.value !== 'all').length)
 const hasFilters = computed(() => !!q.value || [status, act, seatUse, cycle, renew, addon, sites, city].some(r => r.value !== 'all'))
 const clearFilters = () => { q.value = ''; status.value = act.value = seatUse.value = cycle.value = renew.value = addon.value = sites.value = city.value = 'all' }
 const statusCounts = computed(() => Object.fromEntries(STATUSES.map(s => [s.id, scoped.value.filter(w => w.access === s.id).length])))
@@ -228,7 +226,6 @@ const actTone = e => ({ bad: 'bad', ok: 'ok', warn: 'warn', info: 'info' })[e.to
               <option value="low">Low adoption</option>
             </select>
           </div>
-          <template v-if="showMore">
             <div>
               <label class="bo-flabel" for="cus-cycle">Billing cycle</label>
               <select id="cus-cycle" v-model="cycle" class="bo-in">
@@ -265,9 +262,7 @@ const actTone = e => ({ bad: 'bad', ok: 'ok', warn: 'warn', info: 'info' })[e.to
                 <option v-for="c in CITY_LIST" :key="c" :value="c">{{ c }}</option>
               </select>
             </div>
-          </template>
           <div class="bo-factions">
-            <button class="bo-btn" :aria-expanded="showMore" @click="showMore = !showMore">{{ showMore ? 'Fewer filters' : 'More filters' }}<span v-if="!showMore && moreCount" class="bo-count">{{ moreCount }}</span></button>
             <button class="bo-btn" :disabled="!hasFilters" @click="clearFilters">Clear filters</button>
           </div>
         </div>

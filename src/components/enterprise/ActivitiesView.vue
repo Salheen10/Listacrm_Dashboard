@@ -1,6 +1,6 @@
 <script setup>
 // Enterprise activities: one list of everything planned (calls, emails, meetings, to-dos) and everything done,
-// across all customers. Status tabs on top, then filters by date, type and customer (assignee under More filters).
+// across all customers. Status tabs on top, then filters by date, type and customer.
 import { computed, ref, watch } from 'vue'
 import { useEnterpriseStore } from '../../store/enterprise'
 import { OPERATORS, operatorById, stageById, OPEN_STAGES, ACTIVITY_TYPES, TODO_TYPES, ICONS, dueState, dueLabel, ago, addDays, TODAY } from '../../data/enterprise'
@@ -39,8 +39,6 @@ const rows = computed(() => [
 
 /* ---------- Filters ---------- */
 const status = ref('all'), q = ref(''), date = ref('any'), from = ref(''), to = ref(''), type = ref('all'), customer = ref('all'), opp = ref('all'), assignee = ref('all')
-const showMore = ref(false)
-const moreCount = computed(() => (assignee.value !== 'all' ? 1 : 0) + (opp.value !== 'all' ? 1 : 0))
 const hasFilters = computed(() => q.value || date.value !== 'any' || type.value !== 'all' || customer.value !== 'all' || opp.value !== 'all' || assignee.value !== 'all' || status.value !== 'all')
 const clearFilters = () => { status.value = 'all'; q.value = ''; date.value = 'any'; from.value = to.value = ''; type.value = customer.value = opp.value = assignee.value = 'all' }
 const rangeErr = computed(() => (date.value === 'custom' && from.value && to.value && from.value > to.value ? 'The start date is after the end date.' : ''))
@@ -137,14 +135,14 @@ const canSchedule = computed(() => store.leads.some(l => OPEN_STAGES.includes(l.
           <option v-for="c in customers" :key="c" :value="c">{{ c }}</option>
         </select>
       </div>
-      <div v-if="showMore">
+      <div>
         <label class="bo-flabel" for="act-opp">Opportunity</label>
         <select id="act-opp" v-model="opp" class="bo-in" :disabled="customer === 'all'" :title="customer === 'all' ? 'Choose a customer first' : undefined">
           <option value="all">{{ customer === 'all' ? 'Choose a customer first' : 'All opportunities' }}</option>
           <option v-for="o in custOpps" :key="o.id" :value="o.id">{{ o.id }} · {{ stageById(o.stage).label }}</option>
         </select>
       </div>
-      <div v-if="showMore">
+      <div>
         <label class="bo-flabel" for="act-who">Assigned to</label>
         <select id="act-who" v-model="assignee" class="bo-in">
           <option value="all">Everyone</option><option value="unassigned">Unassigned</option>
@@ -152,7 +150,6 @@ const canSchedule = computed(() => store.leads.some(l => OPEN_STAGES.includes(l.
         </select>
       </div>
       <div class="bo-factions">
-        <button class="bo-btn" :aria-expanded="showMore" @click="showMore = !showMore">{{ showMore ? 'Fewer filters' : 'More filters' }}<span v-if="!showMore && moreCount" class="bo-count">{{ moreCount }}</span></button>
         <button class="bo-btn" :disabled="!hasFilters" @click="clearFilters">Clear filters</button>
       </div>
     </div>

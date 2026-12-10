@@ -104,7 +104,6 @@ const q = ref(route.query.q || '')
 const status = ref('all')
 const renews = ref('all')
 const seatUse = ref('all')
-const showMore = ref(false)
 const interval = ref('all')
 const addon = ref('all')
 const RENEWS = [['overdue', 'Overdue'], ['d7', 'Next 7 days'], ['d30', 'Next 30 days'], ['d90', 'Next 90 days']]
@@ -125,7 +124,6 @@ const filtered = computed(() => {
     (interval.value === 'all' || s.interval === interval.value) &&
     (addon.value === 'all' || (addon.value === 'none' ? !s.addons.length && !s.extra : addon.value === 'Extra Seat' ? s.extra > 0 : s.addons.some(a => a.id === addon.value))))
 })
-const moreCount = computed(() => [interval.value, addon.value].filter(v => v !== 'all').length)
 const hasFilters = computed(() => !!q.value || [status.value, renews.value, seatUse.value, interval.value, addon.value].some(v => v !== 'all'))
 const clearFilters = () => { q.value = ''; status.value = renews.value = seatUse.value = interval.value = addon.value = 'all' }
 const page = ref(1)
@@ -142,7 +140,6 @@ const scopedIds = computed(() => new Set(scoped.value.map(s => s.id)))
 const events = computed(() => SUB_EVENTS.filter(e => scopedIds.value.has(e.ws)))
 const evType = ref('all')
 const evResult = ref('all')
-const evMore = ref(false)
 const evActor = ref('all')
 const evQ = ref('')
 const evWhen = ref('all'), evFrom = ref(''), evTo = ref('')
@@ -181,7 +178,6 @@ const comingCount = k => (k === 'all' ? coming.value.length : coming.value.filte
 const cuQ = ref('')
 const cuDue = ref('all'), cuFrom = ref(''), cuTo = ref('')
 const cuImpact = ref('all')
-const cuMore = ref(false)
 const cuSort = ref('due')
 // Due: future presets plus a custom From–To (overdue retries count as due now)
 const inDue = (i, w) => w === 'custom' ? inRange(i.at, w, cuFrom.value, cuTo.value, TODAY) : inRange(i.at < TODAY ? TODAY : i.at, w, '', '', TODAY)
@@ -393,7 +389,6 @@ const listPrice = s => { const p = planById(s.plan); return s.interval === 'Annu
               <option v-for="l in SEAT_LEVELS" :key="l.id" :value="l.id">{{ l.label }}</option>
             </select>
           </div>
-          <template v-if="showMore">
             <div>
               <label class="bo-flabel" for="sub-int">Billing cycle</label>
               <select id="sub-int" v-model="interval" class="bo-in">
@@ -407,9 +402,7 @@ const listPrice = s => { const p = planById(s.plan); return s.interval === 'Annu
                 <option v-for="a in ADDONS" :key="a.id" :value="a.id">{{ a.id }}</option>
               </select>
             </div>
-          </template>
           <div class="bo-factions">
-            <button class="bo-btn" :aria-expanded="showMore" @click="showMore = !showMore">{{ showMore ? 'Fewer filters' : 'More filters' }}<span v-if="!showMore && moreCount" class="bo-count">{{ moreCount }}</span></button>
             <button class="bo-btn" :disabled="!hasFilters" @click="clearFilters">Clear filters</button>
           </div>
         </div>
@@ -514,7 +507,6 @@ const listPrice = s => { const p = planById(s.plan); return s.interval === 'Annu
               <option v-for="[id, l] in COMING_SORTS" :key="id" :value="id">{{ l }}</option>
             </select>
           </div>
-          <template v-if="cuMore">
             <div>
               <div class="bo-flabel bo-thtip"><label for="cu-impact">MRR impact</label><InfoTip :text="IMPACT_TIP" label="About MRR impact" /></div>
               <select id="cu-impact" v-model="cuImpact" class="bo-in">
@@ -522,9 +514,7 @@ const listPrice = s => { const p = planById(s.plan); return s.interval === 'Annu
                 <option v-for="[id, l] in IMPACTS" :key="id" :value="id">{{ l }}</option>
               </select>
             </div>
-          </template>
           <div class="bo-factions">
-            <button class="bo-btn" :aria-expanded="cuMore" @click="cuMore = !cuMore">{{ cuMore ? 'Fewer filters' : 'More filters' }}<span v-if="!cuMore && cuImpact !== 'all'" class="bo-count">1</span></button>
             <button class="bo-btn" :disabled="!cuHasFilters" @click="clearComing">Clear filters</button>
           </div>
         </div>
@@ -602,16 +592,13 @@ const listPrice = s => { const p = planById(s.plan); return s.interval === 'Annu
                 <option v-for="r in RESULTS" :key="r" :value="r">{{ r }}</option>
               </select>
             </div>
-            <template v-if="evMore">
               <div>
                 <label class="bo-flabel" for="ev-actor">Actor</label>
                 <select id="ev-actor" v-model="evActor" class="bo-in">
                   <option value="all">Anyone</option><option value="customer">Workspace members</option><option value="system">System and Stripe</option>
                 </select>
               </div>
-            </template>
             <div class="bo-factions">
-              <button class="bo-btn" :aria-expanded="evMore" @click="evMore = !evMore">{{ evMore ? 'Fewer filters' : 'More filters' }}<span v-if="!evMore && evActor !== 'all'" class="bo-count">1</span></button>
               <button class="bo-btn" :disabled="!evHasFilters" @click="clearEventFilters">Clear filters</button>
             </div>
           </div>

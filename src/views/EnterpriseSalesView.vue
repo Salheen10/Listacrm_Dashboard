@@ -33,8 +33,6 @@ watch(view, v => router.replace({ query: { ...route.query, view: v } }))
 const q = ref(''), operator = ref('all'), country = ref('all'), source = ref('all'), actState = ref('all')
 const colFilter = ref({}) // { stageId: state } from the column activity bar
 const hasFilters = computed(() => q.value || [operator, country, source, actState].some(r => r.value !== 'all') || Object.keys(colFilter.value).length)
-const moreCount = computed(() => [country, source].filter(r => r.value !== 'all').length)
-const showMore = ref(false)
 const BOARD_HELP = [
   'Columns are stages; drag a card to move it (Undo appears after each move).',
   'Colored bar under each column: red overdue, orange due today, green planned, gray nothing planned. Click a color to show only those opportunities.',
@@ -335,7 +333,6 @@ const openFile = f => {
             <option v-for="[k, l] in ACT_STATES" :key="k" :value="k">{{ l }}</option>
           </select>
         </div>
-        <template v-if="showMore">
         <div>
           <label class="bo-flabel" for="ent-country">Country</label>
           <select id="ent-country" v-model="country" class="bo-in">
@@ -350,9 +347,7 @@ const openFile = f => {
             <option v-for="s in SOURCES" :key="s" :value="s">{{ s }}</option>
           </select>
         </div>
-        </template>
         <div class="bo-factions">
-          <button class="bo-btn" :aria-expanded="showMore" @click="showMore = !showMore">{{ showMore ? 'Fewer filters' : 'More filters' }}<span v-if="!showMore && moreCount" class="bo-count">{{ moreCount }}</span></button>
           <button class="bo-btn" :disabled="!hasFilters" @click="clearFilters">Clear filters</button>
         </div>
       </div>

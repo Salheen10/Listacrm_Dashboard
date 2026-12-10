@@ -46,9 +46,8 @@ const pickView = v => { clearFilters(); view.value = v; scrollQueue() }
 const pickStatus = s => { clearFilters(); view.value = 'all'; status.value = s; scrollQueue() }
 const scrollQueue = () => nextTick(() => document.getElementById('idx-queue')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
 
-const q = ref(typeof route.query.q === 'string' ? route.query.q : ''), status = ref('all'), type = ref('all'), product = ref('all'), submitted = ref('all'), subFrom = ref(''), subTo = ref(''), showMore = ref(false)
+const q = ref(typeof route.query.q === 'string' ? route.query.q : ''), status = ref('all'), type = ref('all'), product = ref('all'), submitted = ref('all'), subFrom = ref(''), subTo = ref('')
 const SUBMITTED = PAST_PRESETS
-const moreCount = computed(() => [product, type].filter(x => x.value !== 'all').length)
 const hasFilters = computed(() => !!q.value || [status, type, product, submitted].some(x => x.value !== 'all'))
 const clearFilters = () => { q.value = subFrom.value = subTo.value = ''; status.value = type.value = product.value = submitted.value = 'all' }
 const inViewList = computed(() => all.value.filter(r => inView(r, view.value)))
@@ -210,7 +209,6 @@ const runUndo = () => { toast.value?.undo?.(); toast.value = null }
             </select>
           </div>
           <DateRangeFilter id="idx-sub" v-model:when="submitted" v-model:from="subFrom" v-model:to="subTo" label="Submitted" all-label="Any time" :presets="SUBMITTED" :max="TODAY" />
-          <template v-if="showMore">
             <div>
               <div class="bo-flabel bo-thtip"><label for="idx-type">Website type</label><InfoTip text="Solo: one agent. Team: a team site. Office: a brokerage or office site." label="About website types" /></div>
               <select id="idx-type" v-model="type" class="bo-in"><option value="all">All types</option><option>Solo</option><option>Team</option><option>Office</option></select>
@@ -219,13 +217,11 @@ const runUndo = () => { toast.value?.undo?.(); toast.value = null }
               <div class="bo-flabel bo-thtip"><label for="idx-prod">Add-on</label><InfoTip text="IDX Core: ListaCRM assigns the address. IDX Pro: the agent's own domain and more pages." label="About IDX add-ons" /></div>
               <select id="idx-prod" v-model="product" class="bo-in"><option value="all">Core and Pro</option><option>IDX Core</option><option>IDX Pro</option></select>
             </div>
-          </template>
           <div>
             <label class="bo-flabel" for="idx-sort">Sort by</label>
             <select id="idx-sort" v-model="sort" class="bo-in"><option v-for="s in SORTS" :key="s[0]" :value="s[0]">{{ s[1] }}</option></select>
           </div>
           <div class="bo-factions">
-            <button class="bo-btn" :aria-expanded="showMore" @click="showMore = !showMore">{{ showMore ? 'Fewer filters' : 'More filters' }}<span v-if="!showMore && moreCount" class="bo-count">{{ moreCount }}</span></button>
             <button class="bo-btn" :disabled="!hasFilters" @click="clearFilters">Clear filters</button>
           </div>
         </div>
