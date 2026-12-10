@@ -494,7 +494,6 @@ const STATUS_TIP = [
 
     <!-- ================= Churn & retention ================= -->
     <div v-if="tab === 'churn'" id="fin-panel-churn" role="tabpanel" aria-labelledby="fin-tab-churn" class="bo-stack" style="gap: 16px">
-      <div class="bo-hint">All cards use the same window: <strong style="color: var(--bo-text)">{{ pd.label }}</strong> · {{ data.period.range }}. Revenue figures use MRR at the start of the window ({{ churn.w.months }}).</div>
       <section class="bo-grid-stats fin-churn-grid" aria-label="Churn and retention KPIs">
         <div class="bo-card bo-stat">
           <div class="bo-kpi-label bo-thtip">Logo churn · {{ pdShort }} <InfoTip :text="churn.logo.help" label="How logo churn is calculated" /></div>
@@ -502,24 +501,14 @@ const STATUS_TIP = [
           <div class="bo-hint">cancellations ÷ active at period start</div>
         </div>
         <div class="bo-card bo-stat">
-          <div class="bo-kpi-label bo-thtip">Gross revenue churn · {{ pdShort }} <InfoTip text="(Contraction + churned MRR in the period) ÷ MRR at the start of the period. Expansion is not netted off." label="How gross revenue churn is calculated" /></div>
+          <div class="bo-kpi-label bo-thtip">Gross revenue churn <InfoTip text="(Contraction + churned MRR in the period) ÷ MRR at the start of the period. Expansion is not netted off." label="How gross revenue churn is calculated" /></div>
           <div class="bo-kpi-value sm">{{ churn.w.gross.toFixed(1) }}%</div>
-          <div class="bo-hint">MRR lost to downgrades and cancellations</div>
+          <div class="bo-hint">{{ churn.w.months }}</div>
         </div>
         <div class="bo-card bo-stat">
-          <div class="bo-kpi-label bo-thtip">Net revenue churn · {{ pdShort }} <InfoTip text="(Contraction + churned MRR − expansion MRR in the period) ÷ MRR at the start of the period. Negative means expansion outgrew losses." label="How net revenue churn is calculated" /></div>
+          <div class="bo-kpi-label bo-thtip">Net revenue churn <InfoTip text="(Contraction + churned MRR − expansion MRR in the period) ÷ MRR at the start of the period. Negative means expansion outgrew losses." label="How net revenue churn is calculated" /></div>
           <div class="bo-kpi-value sm" :style="{ color: churn.w.net < 0 ? 'var(--bo-good)' : 'inherit' }">{{ churn.w.net.toFixed(1) }}%</div>
           <div class="bo-hint">{{ churn.w.net < 0 ? 'expansion offsets losses' : 'after expansion' }}</div>
-        </div>
-        <div class="bo-card bo-stat">
-          <div class="bo-kpi-label bo-thtip">Gross revenue retention · {{ pdShort }} <InfoTip text="GRR: (MRR at period start − contraction − churned MRR) ÷ MRR at period start. Expansion is not counted, so it can’t go above 100%." label="How gross revenue retention is calculated" /></div>
-          <div class="bo-kpi-value sm">{{ churn.w.grr.toFixed(1) }}%</div>
-          <div class="bo-hint">existing MRR kept, without expansion</div>
-        </div>
-        <div class="bo-card bo-stat">
-          <div class="bo-kpi-label bo-thtip">Net revenue retention · {{ pdShort }} <InfoTip text="NRR: (MRR at period start + expansion − contraction − churned MRR) ÷ MRR at period start. New workspaces are not counted. Above 100% means existing customers grow faster than they leave." label="How net revenue retention is calculated" align="right" /></div>
-          <div class="bo-kpi-value sm" :style="{ color: churn.w.nrr >= 100 ? 'var(--bo-good)' : 'inherit' }">{{ churn.w.nrr.toFixed(1) }}%</div>
-          <div class="bo-hint">existing MRR kept, with expansion</div>
         </div>
         <div class="bo-card bo-stat">
           <div class="bo-kpi-label bo-thtip">Reactivations · {{ pdShort }} <InfoTip text="Workspaces that canceled or failed payment and started a paid subscription again in the period." label="About reactivations" align="right" /></div>
