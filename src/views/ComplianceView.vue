@@ -8,8 +8,10 @@ import { useCustomersStore } from '../store/customers'
 import { fmtDate, fmtDateTime } from '../utils/format'
 import InfoTip from '../components/InfoTip.vue'
 import BoDialog from '../components/BoDialog.vue'
+import DateRangeFilter from '../components/DateRangeFilter.vue'
+import { inRange } from '../utils/dateRange'
 import { downloadMlsGridCsv } from '../data/mlsGrid'
-import { STATUSES, FLOW, CLOSED, ACKNOWLEDGEMENTS, statusOf, isOpen, isPaid, siteState, daysSince, TODAY } from '../data/idx'
+import { STATUSES, FLOW, CLOSED, ACKNOWLEDGEMENTS, statusOf, isOpen, isPaid, siteState, TODAY } from '../data/idx'
 
 const idx = useIdxStore()
 const cs = useCustomersStore()
@@ -44,10 +46,11 @@ const pickView = v => { clearFilters(); view.value = v; scrollQueue() }
 const pickStatus = s => { clearFilters(); view.value = 'all'; status.value = s; scrollQueue() }
 const scrollQueue = () => nextTick(() => document.getElementById('idx-queue')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
 
-const q = ref(typeof route.query.q === 'string' ? route.query.q : ''), status = ref('all'), type = ref('all'), product = ref('all'), submitted = ref('all'), showMore = ref(false)
+const q = ref(typeof route.query.q === 'string' ? route.query.q : ''), status = ref('all'), type = ref('all'), product = ref('all'), submitted = ref('all'), subFrom = ref(''), subTo = ref(''), showMore = ref(false)
+const SUBMITTED = [['7', 'Last 7 days'], ['30', 'Last 30 days'], ['90', 'Last 90 days'], ['custom', 'Custom range']]
 const moreCount = computed(() => [product, submitted].filter(x => x.value !== 'all').length)
 const hasFilters = computed(() => !!q.value || [status, type, product, submitted].some(x => x.value !== 'all'))
-const clearFilters = () => { q.value = ''; status.value = type.value = product.value = submitted.value = 'all' }
+const clearFilters = () => { q.value = subFrom.value = subTo.value = ''; status.value = type.value = product.value = submitted.value = 'all' }
 const inViewList = computed(() => all.value.filter(r => inView(r, view.value)))
 const statusCounts = computed(() => Object.fromEntries(STATUSES.map(s => [s.id, inViewList.value.filter(r => r.status === s.id).length])))
 
@@ -69,7 +72,7 @@ const filtered = computed(() => {
     if (status.value !== 'all' && r.status !== status.value) return false
     if (type.value !== 'all' && r.type !== type.value) return false
     if (product.value !== 'all' && r.product !== product.value) return false
-    if (submitted.value !== 'all' && daysSince(r.submitted) > +submitted.value) return false
+    if (!inRange(r.submitted, submitted.value, subFrom.value, subTo.value, TODAY)) return false
     return true
   }).sort(sorters[sort.value])
 })
@@ -215,10 +218,7 @@ const runUndo = () => { toast.value?.undo?.(); toast.value = null }
               <div class="bo-flabel bo-thtip"><label for="idx-prod">Add-on</label><InfoTip text="IDX Core: ListaCRM assigns the address. IDX Pro: the agent's own domain and more pages." label="About IDX add-ons" /></div>
               <select id="idx-prod" v-model="product" class="bo-in"><option value="all">Core and Pro</option><option>IDX Core</option><option>IDX Pro</option></select>
             </div>
-            <div>
-              <label class="bo-flabel" for="idx-sub">Submitted</label>
-              <select id="idx-sub" v-model="submitted" class="bo-in"><option value="all">Any time</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option></select>
-            </div>
+            <DateRangeFilter id="idx-sub" v-model:when="submitted" v-model:from="subFrom" v-model:to="subTo" label="Submitted" all-label="Any time" :presets="SUBMITTED" :max="TODAY" />
           </template>
           <div>
             <label class="bo-flabel" for="idx-sort">Sort by</label>

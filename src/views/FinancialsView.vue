@@ -2,10 +2,12 @@
 import { computed, ref, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAppStore } from '../store'
-import { buildOverview, PERIODS } from '../data/overview'
+import { buildOverview, PERIODS, customPeriod, DATA_TODAY } from '../data/overview'
 import { PLANS, planById } from '../data/catalog'
 import { money, usd, fmtDate } from '../utils/format'
 import InfoTip from '../components/InfoTip.vue'
+import DateRangeFilter from '../components/DateRangeFilter.vue'
+import { inRange } from '../utils/dateRange'
 import {
   INVOICES, INVOICE_STATUSES, INVOICE_TYPES, INTERVAL_SHORT, TODAY, statusTone, statusHelp, typeHelp, invoiceTimeline,
   CANCEL_REASONS, CHURN_SPLIT, REACTIVATIONS, COHORTS
@@ -17,15 +19,20 @@ const route = useRoute()
 const router = useRouter()
 
 /* ---------- Page filters ---------- */
-const period = ref('d30')
+const period = ref('d30'), pFrom = ref(''), pTo = ref('')
+// Period: a preset or a custom range picked in the calendar
+const PERIOD_OPTS = Object.entries(PERIODS).map(([id, p]) => [id, p.label])
+const pd = computed(() => (period.value === 'custom' ? customPeriod(pFrom.value, pTo.value) || PERIODS.d30 : PERIODS[period.value]))
 const freshness = ref('10m ago')
 const PERIOD_SHORT = { mtd: 'MTD', d30: '30D', d90: '90D', ytd: 'YTD' }
-const data = computed(() => buildOverview({ plan: store.filters.plan, type: 'all', period: period.value }))
+const data = computed(() => buildOverview({ plan: store.filters.plan, type: 'all', period: pd.value }))
+const pdShort = computed(() => (pd.value.id === 'custom' ? `${pd.value.days}D` : PERIOD_SHORT[period.value] || '30D'))
+const reactivations = computed(() => (pd.value.id === 'custom' ? Math.max(0, Math.round(REACTIVATIONS.d30 * pd.value.f)) : REACTIVATIONS[period.value]))
 const kpis = computed(() => ['mrr', 'arr', 'arpu', 'ltv', 'gross'].map(id => {
   const k = data.value.kpis.find(x => x.id === id)
-  return id === 'gross' ? { ...k, label: `Gross revenue · ${PERIOD_SHORT[period.value]}` } : k
+  return id === 'gross' ? { ...k, label: `Gross revenue · ${pdShort.value}` } : k
 }))
-const resetPage = () => { store.filters.plan = 'all'; period.value = 'd30'; clearFilters() }
+const resetPage = () => { store.filters.plan = 'all'; period.value = 'd30'; pFrom.value = pTo.value = ''; clearFilters() }
 
 /* ---------- Tabs ---------- */
 const TABS = [['revenue', 'Revenue & MRR'], ['invoices', 'Invoices'], ['churn', 'Churn & retention']]
@@ -77,7 +84,7 @@ const churn = computed(() => {
   const max = Math.max(...rows.map(r => Math.max(Math.abs(r.gross), Math.abs(r.net)))) || 1
   // Every churn and retention card uses the same window: the period picked at the top of the page.
   // Revenue figures sum the monthly movements in that window over MRR at the window's start.
-  const n = WINDOW_MONTHS[period.value], win = ms.slice(-n)
+  const n = pd.value.id === 'custom' ? Math.min(10, Math.max(1, Math.round(pd.value.days / 30))) : WINDOW_MONTHS[period.value], win = ms.slice(-n)
   const start = ms.length > n ? ms[ms.length - n - 1].total : win[0].total - win[0].net
   const sum = k => win.reduce((x, m) => x + m[k], 0)
   const lost = sum('c') + sum('h'), exp = sum('e')
@@ -98,8 +105,7 @@ const q = ref('')
 const status = ref('all')
 const type = ref('all')
 const interval = ref('all')
-const from = ref('')
-const to = ref('')
+const issued = ref('all'), from = ref(''), to = ref('')
 const sortKey = ref('issued')
 const sortDir = ref('desc')
 const pageSize = ref(10)
@@ -110,8 +116,7 @@ const matchesBase = i => {
   if (store.filters.plan !== 'all' && i.plan !== store.filters.plan) return false
   if (type.value !== 'all' && i.type !== type.value) return false
   if (interval.value !== 'all' && i.interval !== interval.value) return false
-  if (from.value && i.issued < from.value) return false
-  if (to.value && i.issued > to.value) return false
+  if (!inRange(i.issued, issued.value, from.value, to.value, DATA_TODAY)) return false
   const s = q.value.trim().toLowerCase()
   if (s && ![i.id, i.workspace, i.wsId, i.admin, i.email].some(v => v.toLowerCase().includes(s))) return false
   return true
@@ -125,11 +130,10 @@ const filtered = computed(() => {
 })
 const pages = computed(() => Math.max(1, Math.ceil(filtered.value.length / pageSize.value)))
 const paged = computed(() => filtered.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value))
-watch([q, status, type, interval, from, to, pageSize, () => store.filters.plan], () => { page.value = 1 })
+watch([q, status, type, interval, issued, from, to, pageSize, () => store.filters.plan], () => { page.value = 1 })
 const totals = computed(() => filtered.value.reduce((t, i) => ({ total: t.total + i.total, due: t.due + i.amountDue, overdue: t.overdue + (i.overdue ? 1 : 0) }), { total: 0, due: 0, overdue: 0 }))
-const hasFilters = computed(() => q.value || status.value !== 'all' || type.value !== 'all' || interval.value !== 'all' || from.value || to.value)
-const dateErr = computed(() => from.value && to.value && from.value > to.value)
-function clearFilters() { q.value = ''; status.value = 'all'; type.value = 'all'; interval.value = 'all'; from.value = ''; to.value = '' }
+const hasFilters = computed(() => q.value || status.value !== 'all' || type.value !== 'all' || interval.value !== 'all' || issued.value !== 'all')
+function clearFilters() { q.value = ''; status.value = 'all'; type.value = 'all'; interval.value = 'all'; issued.value = 'all'; from.value = ''; to.value = '' }
 
 const sortBy = k => {
   if (sortKey.value === k) sortDir.value = sortDir.value === 'asc' ? 'desc' : 'asc'
@@ -214,14 +218,7 @@ const STATUS_TIP = [
             <option v-for="p in PLANS" :key="p.id" :value="p.id">{{ p.id }}</option>
           </select>
         </div>
-        <div style="width: 190px">
-          <label class="bo-flabel" for="fin-period">
-            Period
-          </label>
-          <select id="fin-period" v-model="period" class="bo-in">
-            <option v-for="(p, id) in PERIODS" :key="id" :value="id">{{ p.label }}</option>
-          </select>
-        </div>
+        <DateRangeFilter id="fin-period" v-model:when="period" v-model:from="pFrom" v-model:to="pTo" label="Period" :allow-all="false" :presets="PERIOD_OPTS" :max="DATA_TODAY" width="250px" />
         <button class="bo-btn" @click="resetPage">Reset</button>
         <button class="bo-btn pri" :title="`Data updated ${freshness}. Click to refresh.`" @click="freshness = 'just now'">
           <svg class="bo-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7" /></svg>
@@ -235,7 +232,7 @@ const STATUS_TIP = [
       <div v-for="(k, n) in kpis" :key="k.id" class="bo-card bo-kpi">
         <div class="bo-kpi-head">
           <div class="bo-kpi-label">{{ k.label }}</div>
-          <InfoTip :text="k.id === 'gross' ? `${k.help} Period: ${PERIODS[period].label}.` : k.help" :label="`How ${k.label} is calculated`" align="right" />
+          <InfoTip :text="k.id === 'gross' ? `${k.help} Period: ${pd.label}.` : k.help" :label="`How ${k.label} is calculated`" align="right" />
         </div>
         <div class="bo-kpi-body">
           <div style="min-width: 0">
@@ -397,19 +394,11 @@ const STATUS_TIP = [
               <option value="ANNUAL">Annual</option>
             </select>
           </div>
-          <div>
-            <label class="bo-flabel" for="fin-from">Issued from</label>
-            <input id="fin-from" v-model="from" type="date" class="bo-in" :class="{ err: dateErr }" :aria-invalid="(dateErr) ? 'true' : undefined" :max="to || undefined" />
-          </div>
-          <div>
-            <label class="bo-flabel" for="fin-to">Issued to</label>
-            <input id="fin-to" v-model="to" type="date" class="bo-in" :class="{ err: dateErr }" :aria-invalid="(dateErr) ? 'true' : undefined" :min="from || undefined" />
-          </div>
+          <DateRangeFilter id="fin-issued" v-model:when="issued" v-model:from="from" v-model:to="to" label="Issued" all-label="Any date" :max="DATA_TODAY" />
           <div class="bo-factions">
             <button class="bo-btn" :disabled="!hasFilters" @click="clearFilters">Clear filters</button>
           </div>
         </div>
-        <div v-if="dateErr" class="bo-err" role="alert">“Issued from” must be on or before “Issued to”.</div>
 
         <div v-if="selected.length" class="bo-bulk" role="region" aria-label="Bulk actions">
           <strong>{{ selected.length }} selected</strong>
@@ -505,36 +494,36 @@ const STATUS_TIP = [
 
     <!-- ================= Churn & retention ================= -->
     <div v-if="tab === 'churn'" id="fin-panel-churn" role="tabpanel" aria-labelledby="fin-tab-churn" class="bo-stack" style="gap: 16px">
-      <div class="bo-hint">All cards use the same window: <strong style="color: var(--bo-text)">{{ PERIODS[period].label }}</strong> · {{ data.period.range }}. Revenue figures use MRR at the start of the window ({{ churn.w.months }}).</div>
+      <div class="bo-hint">All cards use the same window: <strong style="color: var(--bo-text)">{{ pd.label }}</strong> · {{ data.period.range }}. Revenue figures use MRR at the start of the window ({{ churn.w.months }}).</div>
       <section class="bo-grid-stats fin-churn-grid" aria-label="Churn and retention KPIs">
         <div class="bo-card bo-stat">
-          <div class="bo-kpi-label bo-thtip">Logo churn · {{ PERIOD_SHORT[period] }} <InfoTip :text="churn.logo.help" label="How logo churn is calculated" /></div>
+          <div class="bo-kpi-label bo-thtip">Logo churn · {{ pdShort }} <InfoTip :text="churn.logo.help" label="How logo churn is calculated" /></div>
           <div class="bo-kpi-value sm">{{ churn.logo.value }}</div>
           <div class="bo-hint">cancellations ÷ active at period start</div>
         </div>
         <div class="bo-card bo-stat">
-          <div class="bo-kpi-label bo-thtip">Gross revenue churn · {{ PERIOD_SHORT[period] }} <InfoTip text="(Contraction + churned MRR in the period) ÷ MRR at the start of the period. Expansion is not netted off." label="How gross revenue churn is calculated" /></div>
+          <div class="bo-kpi-label bo-thtip">Gross revenue churn · {{ pdShort }} <InfoTip text="(Contraction + churned MRR in the period) ÷ MRR at the start of the period. Expansion is not netted off." label="How gross revenue churn is calculated" /></div>
           <div class="bo-kpi-value sm">{{ churn.w.gross.toFixed(1) }}%</div>
           <div class="bo-hint">MRR lost to downgrades and cancellations</div>
         </div>
         <div class="bo-card bo-stat">
-          <div class="bo-kpi-label bo-thtip">Net revenue churn · {{ PERIOD_SHORT[period] }} <InfoTip text="(Contraction + churned MRR − expansion MRR in the period) ÷ MRR at the start of the period. Negative means expansion outgrew losses." label="How net revenue churn is calculated" /></div>
+          <div class="bo-kpi-label bo-thtip">Net revenue churn · {{ pdShort }} <InfoTip text="(Contraction + churned MRR − expansion MRR in the period) ÷ MRR at the start of the period. Negative means expansion outgrew losses." label="How net revenue churn is calculated" /></div>
           <div class="bo-kpi-value sm" :style="{ color: churn.w.net < 0 ? 'var(--bo-good)' : 'inherit' }">{{ churn.w.net.toFixed(1) }}%</div>
           <div class="bo-hint">{{ churn.w.net < 0 ? 'expansion offsets losses' : 'after expansion' }}</div>
         </div>
         <div class="bo-card bo-stat">
-          <div class="bo-kpi-label bo-thtip">Gross revenue retention · {{ PERIOD_SHORT[period] }} <InfoTip text="GRR: (MRR at period start − contraction − churned MRR) ÷ MRR at period start. Expansion is not counted, so it can’t go above 100%." label="How gross revenue retention is calculated" /></div>
+          <div class="bo-kpi-label bo-thtip">Gross revenue retention · {{ pdShort }} <InfoTip text="GRR: (MRR at period start − contraction − churned MRR) ÷ MRR at period start. Expansion is not counted, so it can’t go above 100%." label="How gross revenue retention is calculated" /></div>
           <div class="bo-kpi-value sm">{{ churn.w.grr.toFixed(1) }}%</div>
           <div class="bo-hint">existing MRR kept, without expansion</div>
         </div>
         <div class="bo-card bo-stat">
-          <div class="bo-kpi-label bo-thtip">Net revenue retention · {{ PERIOD_SHORT[period] }} <InfoTip text="NRR: (MRR at period start + expansion − contraction − churned MRR) ÷ MRR at period start. New workspaces are not counted. Above 100% means existing customers grow faster than they leave." label="How net revenue retention is calculated" align="right" /></div>
+          <div class="bo-kpi-label bo-thtip">Net revenue retention · {{ pdShort }} <InfoTip text="NRR: (MRR at period start + expansion − contraction − churned MRR) ÷ MRR at period start. New workspaces are not counted. Above 100% means existing customers grow faster than they leave." label="How net revenue retention is calculated" align="right" /></div>
           <div class="bo-kpi-value sm" :style="{ color: churn.w.nrr >= 100 ? 'var(--bo-good)' : 'inherit' }">{{ churn.w.nrr.toFixed(1) }}%</div>
           <div class="bo-hint">existing MRR kept, with expansion</div>
         </div>
         <div class="bo-card bo-stat">
-          <div class="bo-kpi-label bo-thtip">Reactivations · {{ PERIOD_SHORT[period] }} <InfoTip text="Workspaces that canceled or failed payment and started a paid subscription again in the period." label="About reactivations" align="right" /></div>
-          <div class="bo-kpi-value sm">{{ REACTIVATIONS[period] }}</div>
+          <div class="bo-kpi-label bo-thtip">Reactivations · {{ pdShort }} <InfoTip text="Workspaces that canceled or failed payment and started a paid subscription again in the period." label="About reactivations" align="right" /></div>
+          <div class="bo-kpi-value sm">{{ reactivations }}</div>
           <div class="bo-hint">returned to a paid plan</div>
         </div>
       </section>

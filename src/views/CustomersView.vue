@@ -8,6 +8,8 @@ import { useCustomersStore } from '../store/customers'
 import { money, fmtDate, fmtDateTime } from '../utils/format'
 import InfoTip from '../components/InfoTip.vue'
 import RowMenu from '../components/RowMenu.vue'
+import DateRangeFilter from '../components/DateRangeFilter.vue'
+import { inRange } from '../utils/dateRange'
 import { PLANS, ADDONS, planById } from '../data/catalog'
 import { SUB_STATUSES, SEAT_LEVELS, subTone, subNote, ago, seatLevel, daysFrom, PAID, TODAY, RENEWALS, renewalOf, renewalLabel } from '../data/subscriptions'
 import { DAY } from '../data/users'
@@ -135,10 +137,12 @@ const wsItems = w => [
     : { key: 'cancel', label: 'Cancel workspace', hint: w.status === 'Cancelled' ? 'Already cancelled' : 'Ends billing · nothing is deleted · Admin only', danger: true, disabled: w.status === 'Cancelled' }
 ]
 const wsAct = (k, w) => router.push({ name: 'customers-workspace', params: { id: w.id }, query: k === 'view' ? {} : { do: k } })
-const resetPage = () => { app.filters.plan = 'all'; clearFilters(); aq.value = ''; aAction.value = aActor.value = 'all' }
+const resetPage = () => { app.filters.plan = 'all'; clearFilters(); clearActivity() }
 
 /* ---------- Activity ---------- */
-const aq = ref(''), aAction = ref('all'), aActor = ref('all')
+const aq = ref(''), aAction = ref('all'), aActor = ref('all'), aWhen = ref('all'), aFrom = ref(''), aTo = ref('')
+const aHas = computed(() => !!aq.value || [aAction, aActor, aWhen].some(r => r.value !== 'all'))
+const clearActivity = () => { aq.value = aFrom.value = aTo.value = ''; aAction.value = aActor.value = aWhen.value = 'all' }
 const ACTIONS = computed(() => [...new Set(cs.log.map(e => e.action))].sort())
 const ACTORS = computed(() => [...new Set(cs.log.map(e => e.actor))].sort())
 const nameOf = id => cs.byId(id)?.name || id
@@ -147,6 +151,7 @@ const activity = computed(() => {
   const ids = new Set(scoped.value.map(w => w.id))
   return cs.log.filter(e => ids.has(e.ws) &&
     (aAction.value === 'all' || e.action === aAction.value) && (aActor.value === 'all' || e.actor === aActor.value) &&
+    inRange(e.at, aWhen.value, aFrom.value, aTo.value, TODAY) &&
     (!t || [nameOf(e.ws), e.detail, e.action].some(x => x.toLowerCase().includes(t))))
 })
 const actTone = e => ({ bad: 'bad', ok: 'ok', warn: 'warn', info: 'info' })[e.tone] || 'neutral'
@@ -344,13 +349,14 @@ const actTone = e => ({ bad: 'bad', ok: 'ok', warn: 'warn', info: 'info' })[e.to
       <div class="bo-pad bo-stack" style="padding-bottom: 14px">
         <div>
           <h2 class="bo-h2 bo-thtip">Operator activity <InfoTip text="Every action operators take on a workspace: profile edits, notes, suspensions, cancellations, invitations, password resets and member changes. It is the customer part of the audit log and cannot be edited." label="About operator activity" /></h2>
-          <div class="bo-hint">Last 30 days · newest first</div>
+          <div class="bo-hint">Newest first</div>
         </div>
         <div class="bo-filters">
           <div class="bo-fsearch">
             <label class="bo-flabel" for="cus-aq">Search</label>
             <input id="cus-aq" v-model="aq" class="bo-in" type="search" placeholder="Workspace or detail" />
           </div>
+          <DateRangeFilter id="cus-aw" v-model:when="aWhen" v-model:from="aFrom" v-model:to="aTo" :max="TODAY" />
           <div>
             <label class="bo-flabel" for="cus-aa">Action</label>
             <select id="cus-aa" v-model="aAction" class="bo-in"><option value="all">All actions</option><option v-for="a in ACTIONS" :key="a" :value="a">{{ a }}</option></select>
@@ -360,7 +366,7 @@ const actTone = e => ({ bad: 'bad', ok: 'ok', warn: 'warn', info: 'info' })[e.to
             <select id="cus-ab" v-model="aActor" class="bo-in"><option value="all">All operators</option><option v-for="a in ACTORS" :key="a" :value="a">{{ a }}</option></select>
           </div>
           <div class="bo-factions">
-            <button class="bo-btn" :disabled="!aq && aAction === 'all' && aActor === 'all'" @click="aq = ''; aAction = 'all'; aActor = 'all'">Clear filters</button>
+            <button class="bo-btn" :disabled="!aHas" @click="clearActivity">Clear filters</button>
           </div>
         </div>
       </div>

@@ -2,13 +2,24 @@
 // Mirrors the approved design: every figure is computed from one plan-level snapshot so cards, charts and
 // tables reconcile. The snapshot and comparison ratios are mock until the aggregation API exists.
 import { PLANS, ADDONS } from './catalog'
-import { money } from '../utils/format'
+import { money, fmtDate } from '../utils/format'
 
 export const PERIODS = {
   mtd: { label: 'Current month (MTD)', f: 7 / 31, sf: 0.25, range: 'Oct 1 – Oct 7, 2026', cmp: 'compared with Sep 1 – Sep 7', prev: 'same days last month', short: 'last month' },
   d30: { label: 'Last 30 days', f: 1, sf: 1, range: 'Sep 8 – Oct 7, 2026', cmp: 'compared with the previous 30 days', prev: 'previous 30 days', short: 'prev. 30 days' },
   d90: { label: 'Last 90 days', f: 3, sf: 2.9, range: 'Jul 10 – Oct 7, 2026', cmp: 'compared with the previous 90 days', prev: 'previous 90 days', short: 'prev. 90 days' },
   ytd: { label: 'Year to date', f: 9.2, sf: 8.4, range: 'Jan 1 – Oct 7, 2026', cmp: 'compared with the same period in 2025', prev: 'same period last year', short: 'last year' }
+}
+
+// A custom From–To window, scaled from the 30-day figures (mock until the aggregation API takes dates).
+// Returns null while the range is incomplete or invalid, so the page keeps the last preset.
+export const DATA_TODAY = '2026-10-07'
+export function customPeriod(from, to) {
+  if (!from || !to || to < from || to > DATA_TODAY) return null
+  const days = Math.round((Date.parse(to) - Date.parse(from)) / 864e5) + 1
+  const f = days / 30, sameYear = from.slice(0, 4) === to.slice(0, 4)
+  const range = `${sameYear ? fmtDate(from).replace(/, \d{4}$/, '') : fmtDate(from)} – ${fmtDate(to)}`
+  return { id: 'custom', days, label: 'Custom range', f, sf: f <= 1 ? f : f * 0.93, range, cmp: `compared with the previous ${days} days`, prev: `previous ${days} days`, short: `prev. ${days} days` }
 }
 
 // Plan-level snapshot the aggregation API will return (mock).
@@ -61,7 +72,7 @@ export const sparkPoints = vals => {
 }
 
 export function buildOverview({ plan, type, period }, promoSyncFailures = []) {
-  const PD = PERIODS[period]
+  const PD = typeof period === 'object' ? period : PERIODS[period]
   const rows = PLANS.filter(p => plan === 'all' || p.id === plan).map(p => {
     const d = SNAPSHOT[p.id], k = type === 'all' ? 1 : d.ts[type], n = v => Math.round(v * k)
     const t = n(d.t), wa = Math.min(t, n(d.wa))

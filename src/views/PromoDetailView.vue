@@ -5,6 +5,8 @@ import { usePromoStore, statusOf, discountOf, discountLabel, totalsOf, usesLeft,
 import { usd, fmtDate, fmtDateTime } from '../utils/format'
 import { NOW, PLANS } from '../data/catalog'
 import InfoTip from '../components/InfoTip.vue'
+import DateRangeFilter from '../components/DateRangeFilter.vue'
+import { inRange } from '../utils/dateRange'
 
 const route = useRoute()
 const store = usePromoStore()
@@ -24,24 +26,21 @@ const redemptions = computed(() =>
 // ---- redemption search and filters (table only; the tiles above always cover the whole promo) ----
 const query = ref('')
 const planFilter = ref('all')
-const dateFrom = ref('')
-const dateTo = ref('')
-const rangeError = computed(() => !!dateFrom.value && !!dateTo.value && dateTo.value < dateFrom.value)
-const hasFilters = computed(() => !!(query.value.trim() || planFilter.value !== 'all' || dateFrom.value || dateTo.value))
+const dateWhen = ref('all'), dateFrom = ref(''), dateTo = ref('')
+const hasFilters = computed(() => !!(query.value.trim() || planFilter.value !== 'all' || dateWhen.value !== 'all'))
 const filtered = computed(() => {
   const q = query.value.trim().toLowerCase()
   return redemptions.value.filter(r => {
     const day = r.at.slice(0, 10) // redemption date in UTC
     return (!q || [r.ws, r.wsId, r.admin, r.adminEmail].some(v => (v || '').toLowerCase().includes(q))) &&
       (planFilter.value === 'all' || r.plan === planFilter.value) &&
-      (!dateFrom.value || day >= dateFrom.value) &&
-      (!dateTo.value || day <= dateTo.value)
+      inRange(day, dateWhen.value, dateFrom.value, dateTo.value, NOW.slice(0, 10))
   })
 })
 const filteredTotals = computed(() =>
   filtered.value.reduce((t, r) => ({ original: t.original + r.orig, discount: t.discount + r.discount, final: t.final + r.final }), { original: 0, discount: 0, final: 0 })
 )
-const clearFilters = () => { query.value = ''; planFilter.value = 'all'; dateFrom.value = ''; dateTo.value = '' }
+const clearFilters = () => { query.value = ''; planFilter.value = 'all'; dateWhen.value = 'all'; dateFrom.value = ''; dateTo.value = '' }
 watch(() => route.params.id, clearFilters)
 
 const fmtTime = iso => fmtDateTime(iso).split(', ').pop()
@@ -159,18 +158,10 @@ const deactivate = () => {
               <option v-for="p in PLANS" :key="p.id" :value="p.id">{{ p.id }}</option>
             </select>
           </div>
-          <div style="flex: 0 1 165px">
-            <label class="bo-flabel" for="rd-from">Redeemed from</label>
-            <input id="rd-from" v-model="dateFrom" class="bo-in" :class="{ err: rangeError }" type="date" :max="dateTo || undefined" />
-          </div>
-          <div style="flex: 0 1 165px">
-            <label class="bo-flabel" for="rd-to">Redeemed to</label>
-            <input id="rd-to" v-model="dateTo" class="bo-in" :class="{ err: rangeError }" type="date" :min="dateFrom || undefined" />
-          </div>
+          <DateRangeFilter id="rd-when" v-model:when="dateWhen" v-model:from="dateFrom" v-model:to="dateTo" label="Redeemed" all-label="Any date" :max="NOW.slice(0, 10)" :today="NOW.slice(0, 10)" width="240px" />
           <button class="bo-btn" :disabled="!hasFilters" @click="clearFilters">Clear filters</button>
         </div>
-        <div v-if="rangeError" class="bo-err">The "Redeemed to" date must be on or after the "Redeemed from" date.</div>
-        <div v-else-if="redemptions.length" class="bo-hint" style="margin-top: 6px">Dates are UTC. Filters apply to this table and its totals; the figures above always cover the whole promo code.</div>
+        <div v-if="redemptions.length" class="bo-hint" style="margin-top: 6px">Dates are UTC. Filters apply to this table and its totals; the figures above always cover the whole promo code.</div>
       </div>
       <div v-if="filtered.length" class="bo-tablewrap">
         <table class="bo-table roomy" style="min-width: 900px">

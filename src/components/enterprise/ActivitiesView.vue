@@ -6,6 +6,7 @@ import { useEnterpriseStore } from '../../store/enterprise'
 import { OPERATORS, operatorById, stageById, OPEN_STAGES, ACTIVITY_TYPES, TODO_TYPES, ICONS, dueState, dueLabel, ago, addDays, TODAY } from '../../data/enterprise'
 import { fmtDate } from '../../utils/format'
 import InfoTip from '../InfoTip.vue'
+import DateRangeFilter from '../DateRangeFilter.vue'
 
 const emit = defineEmits(['open', 'done', 'schedule'])
 const store = useEnterpriseStore()
@@ -121,12 +122,7 @@ const canSchedule = computed(() => store.leads.some(l => OPEN_STAGES.includes(l.
         <label class="bo-flabel" for="act-q">Search</label>
         <input id="act-q" v-model="q" class="bo-in" type="search" placeholder="Subject, customer, contact or opportunity ID" />
       </div>
-      <div>
-        <label class="bo-flabel" for="act-date">Date</label>
-        <select id="act-date" v-model="date" class="bo-in">
-          <option v-for="[k, l] in DATES" :key="k" :value="k">{{ l }}</option>
-        </select>
-      </div>
+      <DateRangeFilter id="act-date" v-model:when="date" v-model:from="from" v-model:to="to" label="Date" all-value="any" all-label="Any date" :presets="DATES.filter(d => d[0] !== 'any')" :today="TODAY" />
       <div>
         <label class="bo-flabel" for="act-type">Type</label>
         <select id="act-type" v-model="type" class="bo-in">
@@ -141,16 +137,6 @@ const canSchedule = computed(() => store.leads.some(l => OPEN_STAGES.includes(l.
           <option v-for="c in customers" :key="c" :value="c">{{ c }}</option>
         </select>
       </div>
-      <template v-if="date === 'custom'">
-        <div>
-          <label class="bo-flabel" for="act-from">From</label>
-          <input id="act-from" v-model="from" class="bo-in" :class="{ err: rangeErr }" type="date" :aria-invalid="rangeErr ? 'true' : undefined" />
-        </div>
-        <div>
-          <label class="bo-flabel" for="act-to">To</label>
-          <input id="act-to" v-model="to" class="bo-in" :class="{ err: rangeErr }" type="date" :aria-invalid="rangeErr ? 'true' : undefined" />
-        </div>
-      </template>
       <div v-if="showMore">
         <label class="bo-flabel" for="act-opp">Opportunity</label>
         <select id="act-opp" v-model="opp" class="bo-in" :disabled="customer === 'all'" :title="customer === 'all' ? 'Choose a customer first' : undefined">

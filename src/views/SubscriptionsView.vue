@@ -6,10 +6,12 @@ import { useRoute, useRouter } from 'vue-router'
 import { useAppStore } from '../store'
 import { money, fmtDate, fmtDateTime } from '../utils/format'
 import InfoTip from '../components/InfoTip.vue'
+import DateRangeFilter from '../components/DateRangeFilter.vue'
+import { inRange, FUTURE_PRESETS } from '../utils/dateRange'
 import { PLANS, ADDONS, planById } from '../data/catalog'
 import {
   SUBSCRIPTIONS, SUB_EVENTS, SUB_STATUSES, SEAT_LEVELS, EVENT_TYPES, PAID, AT_RISK,
-  subTone, subHelp, seatLevel, subNote, renewText, ago, entitlements, subHistory, daysFrom
+  subTone, subHelp, seatLevel, subNote, renewText, ago, entitlements, subHistory, daysFrom, TODAY
 } from '../data/subscriptions'
 
 const store = useAppStore()
@@ -143,6 +145,7 @@ const evResult = ref('all')
 const evMore = ref(false)
 const evActor = ref('all')
 const evQ = ref('')
+const evWhen = ref('all'), evFrom = ref(''), evTo = ref('')
 const RESULTS = computed(() => [...new Set(events.value.map(e => e.result))].sort())
 const evFiltered = computed(() => {
   const t = evQ.value.trim().toLowerCase()
@@ -150,10 +153,11 @@ const evFiltered = computed(() => {
     (!t || e.workspace.toLowerCase().includes(t) || e.details.toLowerCase().includes(t)) &&
     (evType.value === 'all' || e.type === evType.value) &&
     (evResult.value === 'all' || e.result === evResult.value) &&
+    inRange(e.at, evWhen.value, evFrom.value, evTo.value, TODAY) &&
     (evActor.value === 'all' || (evActor.value === 'system' ? ['System', 'Stripe'].includes(e.actor) : !['System', 'Stripe'].includes(e.actor))))
 })
-const evHasFilters = computed(() => !!evQ.value || [evType.value, evResult.value, evActor.value].some(v => v !== 'all'))
-const clearEventFilters = () => { evQ.value = ''; evType.value = evResult.value = evActor.value = 'all' }
+const evHasFilters = computed(() => !!evQ.value || [evType.value, evResult.value, evActor.value, evWhen.value].some(v => v !== 'all'))
+const clearEventFilters = () => { evQ.value = evFrom.value = evTo.value = ''; evType.value = evResult.value = evActor.value = evWhen.value = 'all' }
 const evPage = ref(1)
 const evPages = computed(() => Math.max(1, Math.ceil(evFiltered.value.length / 10)))
 const evPaged = computed(() => evFiltered.value.slice((evPage.value - 1) * 10, evPage.value * 10))
@@ -175,12 +179,12 @@ const coming = computed(() => paid.value.flatMap(s => {
 const comingKind = ref('all')
 const comingCount = k => (k === 'all' ? coming.value.length : coming.value.filter(i => i.kind === k).length)
 const cuQ = ref('')
-const cuDue = ref('all')
+const cuDue = ref('all'), cuFrom = ref(''), cuTo = ref('')
 const cuImpact = ref('all')
 const cuMore = ref(false)
 const cuSort = ref('due')
-const DUE_WINDOWS = [['d7', 'Next 7 days'], ['d30', 'Next 30 days'], ['later', 'Later than 30 days']]
-const inDue = (i, w) => { const d = daysFrom(i.at); return w === 'all' || (w === 'd7' ? d <= 7 : w === 'd30' ? d <= 30 : d > 30) }
+// Due: future presets plus a custom From–To (overdue retries count as due now)
+const inDue = (i, w) => w === 'custom' ? inRange(i.at, w, cuFrom.value, cuTo.value, TODAY) : inRange(i.at < TODAY ? TODAY : i.at, w, '', '', TODAY)
 const IMPACTS = [['lt100', 'Under $100'], ['100to499', '$100 – $499'], ['gte500', '$500 and more']]
 const inImpact = (i, v) => v === 'all' || (v === 'lt100' ? i.impact < 100 : v === '100to499' ? i.impact >= 100 && i.impact < 500 : i.impact >= 500)
 const dueCount = w => coming.value.filter(i => (comingKind.value === 'all' || i.kind === comingKind.value) && inDue(i, w)).length
@@ -195,7 +199,7 @@ const comingShown = computed(() => {
   return list.sort(by)
 })
 const cuHasFilters = computed(() => !!cuQ.value || comingKind.value !== 'all' || cuDue.value !== 'all' || cuImpact.value !== 'all')
-const clearComing = () => { cuQ.value = ''; comingKind.value = cuDue.value = cuImpact.value = 'all' }
+const clearComing = () => { cuQ.value = cuFrom.value = cuTo.value = ''; comingKind.value = cuDue.value = cuImpact.value = 'all' }
 const ariaSortCu = k => (cuSort.value === k ? (k === 'impact' ? 'descending' : 'ascending') : 'none')
 const cuPage = ref(1)
 const cuPages = computed(() => Math.max(1, Math.ceil(comingShown.value.length / 10)))
@@ -503,13 +507,7 @@ const listPrice = s => { const p = planById(s.plan); return s.interval === 'Annu
             <label class="bo-flabel" for="cu-q">Search</label>
             <input id="cu-q" v-model="cuQ" class="bo-in" type="search" placeholder="Workspace, owner or email" />
           </div>
-          <div>
-            <label class="bo-flabel" for="cu-due">Due</label>
-            <select id="cu-due" v-model="cuDue" class="bo-in">
-              <option value="all">Any date</option>
-              <option v-for="[id, l] in DUE_WINDOWS" :key="id" :value="id" :disabled="!dueCount(id)">{{ l }} ({{ dueCount(id) }})</option>
-            </select>
-          </div>
+          <DateRangeFilter id="cu-due" v-model:when="cuDue" v-model:from="cuFrom" v-model:to="cuTo" label="Due" all-label="Any date" :presets="FUTURE_PRESETS" :counts="dueCount" :min="TODAY" />
           <div>
             <label class="bo-flabel" for="cu-sort">Sort by</label>
             <select id="cu-sort" v-model="cuSort" class="bo-in">
@@ -589,6 +587,7 @@ const listPrice = s => { const p = planById(s.plan); return s.interval === 'Annu
               <label class="bo-flabel" for="ev-q">Search</label>
               <input id="ev-q" v-model="evQ" class="bo-in" type="search" placeholder="Workspace or details" />
             </div>
+            <DateRangeFilter id="ev-when" v-model:when="evWhen" v-model:from="evFrom" v-model:to="evTo" :max="TODAY" />
             <div>
               <label class="bo-flabel" for="ev-type">Event</label>
               <select id="ev-type" v-model="evType" class="bo-in">

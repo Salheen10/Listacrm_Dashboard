@@ -2,16 +2,20 @@
 import { computed, ref } from 'vue'
 import { useAppStore } from '../store'
 import { usePromoStore } from '../store/promos'
-import { buildOverview, buildMix, PERIODS, ACTIVITY } from '../data/overview'
+import { buildOverview, buildMix, PERIODS, ACTIVITY, customPeriod, DATA_TODAY } from '../data/overview'
 import { PLANS } from '../data/catalog'
 import { money } from '../utils/format'
 import InfoTip from '../components/InfoTip.vue'
+import DateRangeFilter from '../components/DateRangeFilter.vue'
 
 const store = useAppStore()
 const promos = usePromoStore()
 
 // Plan is the app-wide filter; date range defaults to current month (MTD).
-const period = ref('mtd')
+const period = ref('mtd'), pFrom = ref(''), pTo = ref('')
+// Date range: a preset or a custom range picked in the calendar
+const PERIOD_OPTS = Object.entries(PERIODS).map(([id, p]) => [id, p.label])
+const pd = computed(() => (period.value === 'custom' ? customPeriod(pFrom.value, pTo.value) || PERIODS.mtd : PERIODS[period.value]))
 const freshness = ref('10m ago')
 const month = ref(11)
 const mixMode = ref('all')
@@ -23,7 +27,7 @@ const MIX_MODES = [['all', 'All workspaces'], ['with', 'With add-ons'], ['withou
 const MIX_BYS = [['tenants', 'By workspaces'], ['mrr', 'By MRR']]
 
 const data = computed(() =>
-  buildOverview({ plan: store.filters.plan, type: 'all', period: period.value }, promos.syncFailures)
+  buildOverview({ plan: store.filters.plan, type: 'all', period: pd.value }, promos.syncFailures)
 )
 const mix = computed(() => buildMix(data.value.rows, mixMode.value, mixBy.value))
 const selected = computed(() => data.value.months[month.value])
@@ -37,6 +41,7 @@ const alertTarget = to => (typeof to === 'string' ? { name: to } : to)
 const reset = () => {
   store.filters.plan = 'all'
   period.value = 'mtd'
+  pFrom.value = pTo.value = ''
 }
 </script>
 
@@ -57,12 +62,7 @@ const reset = () => {
             <option v-for="p in PLANS" :key="p.id" :value="p.id">{{ p.id }}</option>
           </select>
         </div>
-        <div style="width: 190px">
-          <label class="bo-hint" for="ov-period" style="font-weight: 600">Date range</label>
-          <select id="ov-period" v-model="period" class="bo-in">
-            <option v-for="(p, id) in PERIODS" :key="id" :value="id">{{ p.label }}</option>
-          </select>
-        </div>
+        <DateRangeFilter id="ov-period" v-model:when="period" v-model:from="pFrom" v-model:to="pTo" :allow-all="false" :presets="PERIOD_OPTS" :max="DATA_TODAY" width="250px" />
         <button class="bo-btn" @click="reset">Reset</button>
         <button class="bo-btn pri" :title="`Data updated ${freshness}. Click to refresh.`" @click="freshness = 'just now'">
           <svg class="bo-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7" /></svg>

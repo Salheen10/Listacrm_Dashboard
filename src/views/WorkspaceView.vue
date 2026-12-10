@@ -8,6 +8,8 @@ import { money, fmtDate, fmtDateTime } from '../utils/format'
 import InfoTip from '../components/InfoTip.vue'
 import BoDialog from '../components/BoDialog.vue'
 import RowMenu from '../components/RowMenu.vue'
+import DateRangeFilter from '../components/DateRangeFilter.vue'
+import { inRange } from '../utils/dateRange'
 import PhoneInput from '../components/PhoneInput.vue'
 import { COUNTRIES, countryByCode } from '../data/enterprise'
 import { planById } from '../data/catalog'
@@ -142,10 +144,9 @@ const memberItems = m => [
 ]
 // Invitations tab: Invited can be cancelled; expired can only be resent. Accepted ones are members.
 const resendBlock = computed(() => inviteBlock.value)
-const iq = ref(''), iStatus = ref('all'), iRole = ref('all'), iSent = ref('all')
+const iq = ref(''), iStatus = ref('all'), iRole = ref('all'), iSent = ref('all'), iFrom = ref(''), iTo = ref('')
 const I_STATUS = [['Invited', 'Sent and waiting. The link works for 7 days and holds a seat.'], ['Invite expired', 'Not accepted within 7 days. The link no longer works and the seat is free. Resend sends a new 7-day link.']]
-const SENT = [['7', 'Last 7 days', 7], ['30', 'Last 30 days', 30]]
-const sentWithin = (m, d) => m.invited && -daysFrom(m.invited) <= d
+const SENT = [['7', 'Last 7 days'], ['30', 'Last 30 days'], ['custom', 'Custom range']]
 const addDaysIso = (iso, d) => { const x = new Date(iso + 'T12:00:00'); x.setDate(x.getDate() + d); return x.toISOString().slice(0, 10) }
 const shortDate = iso => fmtDate(iso).replace(/, \d{4}$/, '')
 const inviteNote = m => {
@@ -156,12 +157,12 @@ const inviteNote = m => {
 }
 const iSorted = computed(() => [...invites.value].reverse().sort((a, b) => ((a.invited || '') < (b.invited || '') ? 1 : (a.invited || '') > (b.invited || '') ? -1 : 0)))
 const iFiltered = computed(() => {
-  const t = iq.value.trim().toLowerCase(), s = SENT.find(x => x[0] === iSent.value)
+  const t = iq.value.trim().toLowerCase()
   return iSorted.value.filter(m => (!t || m.email.toLowerCase().includes(t) || (m.name || '').toLowerCase().includes(t)) &&
-    (iStatus.value === 'all' || m.status === iStatus.value) && (iRole.value === 'all' || m.role === iRole.value) && (!s || sentWithin(m, s[2])))
+    (iStatus.value === 'all' || m.status === iStatus.value) && (iRole.value === 'all' || m.role === iRole.value) && inRange(m.invited, iSent.value, iFrom.value, iTo.value, TODAY))
 })
 const iHas = computed(() => !!iq.value || [iStatus, iRole, iSent].some(r => r.value !== 'all'))
-const iClear = () => { iq.value = ''; iStatus.value = iRole.value = iSent.value = 'all' }
+const iClear = () => { iq.value = iFrom.value = iTo.value = ''; iStatus.value = iRole.value = iSent.value = 'all' }
 const I_ROLES = computed(() => [...new Set(invites.value.map(m => m.role))].sort())
 // Funnel: invitations sent in the last 30 days → accepted (joined) → active this week
 const funnel = computed(() => {
@@ -292,14 +293,7 @@ const auditAll = computed(() => (w.value ? [...systemEvents(w.value, members.val
 const aFrom = ref(''), aTo = ref('')
 const aq = ref(''), aWhen = ref('all'), aCat = ref('all'), aLevel = ref('all'), aActor = ref('all'), aFollow = ref(route.query.follow === 'yes' ? 'yes' : 'all'), aMore = ref(aFollow.value !== 'all')
 const AWHEN = [['today', 'Today'], ['7', 'Last 7 days'], ['mtd', 'Month to date'], ['30', 'Last 30 days'], ['custom', 'Custom range']]
-const aRangeErr = computed(() => (aWhen.value === 'custom' && aFrom.value && aTo.value && aTo.value < aFrom.value ? 'The end date is before the start date.' : ''))
-const inWhen = e => {
-  if (aWhen.value === 'all') return true
-  if (aWhen.value === 'custom') { const d = e.at.slice(0, 10); return !!aRangeErr.value || ((!aFrom.value || d >= aFrom.value) && (!aTo.value || d <= aTo.value)) }
-  if (aWhen.value === 'mtd') return e.at.slice(0, 7) === TODAY.slice(0, 7)
-  const d = -daysFrom(e.at.slice(0, 10))
-  return aWhen.value === 'today' ? d === 0 : d <= +aWhen.value
-}
+const inWhen = e => inRange(e.at, aWhen.value, aFrom.value, aTo.value, TODAY)
 const auditRows = computed(() => {
   const t = aq.value.trim().toLowerCase()
   return auditAll.value.filter(e => (!t || `${e.event} ${e.status} ${e.detail} ${e.actor} ${e.reason || ''} ${e.source} ${e.ref || ''}`.toLowerCase().includes(t)) && inWhen(e) &&
@@ -647,10 +641,7 @@ const cancelInvite = m => { const r = cs.cancelInvite(w.value.id, m.id); flash('
               <label class="bo-flabel" for="ws-irole">Role</label>
               <select id="ws-irole" v-model="iRole" class="bo-in"><option value="all">All roles</option><option v-for="r in I_ROLES" :key="r" :value="r">{{ r }}</option></select>
             </div>
-            <div>
-              <label class="bo-flabel" for="ws-isent">Sent</label>
-              <select id="ws-isent" v-model="iSent" class="bo-in"><option value="all">Any time</option><option v-for="s in SENT" :key="s[0]" :value="s[0]">{{ s[1] }}</option></select>
-            </div>
+            <DateRangeFilter id="ws-isent" v-model:when="iSent" v-model:from="iFrom" v-model:to="iTo" label="Sent" all-label="Any time" :presets="SENT" :max="TODAY" />
             <div class="bo-factions"><button class="bo-btn" :disabled="!iHas" @click="iClear">Clear filters</button></div>
           </div>
         </div>
@@ -787,21 +778,7 @@ const cancelInvite = m => { const r = cs.cancelInvite(w.value.id, m.id); flash('
             <label class="bo-flabel" for="ws-aq">Search</label>
             <input id="ws-aq" v-model="aq" class="bo-in" type="search" placeholder="Event, details, reason, person or reference" />
           </div>
-          <div>
-            <label class="bo-flabel" for="ws-aw">Date range</label>
-            <select id="ws-aw" v-model="aWhen" class="bo-in"><option value="all">All time</option><option v-for="[v, l] in AWHEN" :key="v" :value="v">{{ l }}</option></select>
-          </div>
-          <template v-if="aWhen === 'custom'">
-            <div>
-              <label class="bo-flabel" for="ws-afrom">From</label>
-              <input id="ws-afrom" v-model="aFrom" class="bo-in" type="date" :max="TODAY" />
-            </div>
-            <div>
-              <label class="bo-flabel" for="ws-ato">To</label>
-              <input id="ws-ato" v-model="aTo" class="bo-in" :class="{ err: aRangeErr }" type="date" :min="aFrom || undefined" :max="TODAY" />
-              <div v-if="aRangeErr" class="bo-err">{{ aRangeErr }}</div>
-            </div>
-          </template>
+          <DateRangeFilter id="ws-aw" v-model:when="aWhen" v-model:from="aFrom" v-model:to="aTo" :presets="AWHEN" :max="TODAY" />
           <div>
             <label class="bo-flabel" for="ws-ac">Category</label>
             <select id="ws-ac" v-model="aCat" class="bo-in"><option value="all">All categories</option><option v-for="c in CATEGORIES.filter(c => auditAll.some(e => e.category === c))" :key="c" :value="c">{{ c }} ({{ auditAll.filter(e => e.category === c).length }})</option></select>
