@@ -19,20 +19,20 @@ const route = useRoute()
 const router = useRouter()
 
 /* ---------- Page filters ---------- */
-const period = ref('d30'), pFrom = ref(''), pTo = ref('')
+const period = ref('mtd'), pFrom = ref(''), pTo = ref('')
 // Period: a preset or a custom range picked in the calendar
 const PERIOD_OPTS = Object.entries(PERIODS).map(([id, p]) => [id, p.label])
-const pd = computed(() => (period.value === 'custom' ? customPeriod(pFrom.value, pTo.value) || PERIODS.d30 : PERIODS[period.value]))
+const pd = computed(() => (period.value === 'custom' ? customPeriod(pFrom.value, pTo.value) || PERIODS.mtd : PERIODS[period.value]))
 const freshness = ref('10m ago')
 const PERIOD_SHORT = { mtd: 'MTD', d30: '30D', d90: '90D', ytd: 'YTD' }
 const data = computed(() => buildOverview({ plan: store.filters.plan, type: 'all', period: pd.value }))
-const pdShort = computed(() => (pd.value.id === 'custom' ? `${pd.value.days}D` : PERIOD_SHORT[period.value] || '30D'))
+const pdShort = computed(() => (pd.value.id === 'custom' ? `${pd.value.days}D` : PERIOD_SHORT[period.value] || 'MTD'))
 const reactivations = computed(() => (pd.value.id === 'custom' ? Math.max(0, Math.round(REACTIVATIONS.d30 * pd.value.f)) : REACTIVATIONS[period.value]))
 const kpis = computed(() => ['mrr', 'arr', 'arpu', 'ltv', 'gross'].map(id => {
   const k = data.value.kpis.find(x => x.id === id)
   return id === 'gross' ? { ...k, label: `Gross revenue · ${pdShort.value}` } : k
 }))
-const resetPage = () => { store.filters.plan = 'all'; period.value = 'd30'; pFrom.value = pTo.value = ''; clearFilters() }
+const resetPage = () => { store.filters.plan = 'all'; period.value = 'mtd'; pFrom.value = pTo.value = ''; clearFilters() }
 
 /* ---------- Tabs ---------- */
 const TABS = [['revenue', 'Revenue & MRR'], ['invoices', 'Invoices'], ['churn', 'Churn & retention']]
