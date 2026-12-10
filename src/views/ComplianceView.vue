@@ -9,7 +9,7 @@ import { fmtDate, fmtDateTime } from '../utils/format'
 import InfoTip from '../components/InfoTip.vue'
 import BoDialog from '../components/BoDialog.vue'
 import DateRangeFilter from '../components/DateRangeFilter.vue'
-import { inRange } from '../utils/dateRange'
+import { inRange, PAST_PRESETS } from '../utils/dateRange'
 import { downloadMlsGridCsv } from '../data/mlsGrid'
 import { STATUSES, FLOW, CLOSED, ACKNOWLEDGEMENTS, statusOf, isOpen, isPaid, siteState, TODAY } from '../data/idx'
 
@@ -47,8 +47,8 @@ const pickStatus = s => { clearFilters(); view.value = 'all'; status.value = s; 
 const scrollQueue = () => nextTick(() => document.getElementById('idx-queue')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
 
 const q = ref(typeof route.query.q === 'string' ? route.query.q : ''), status = ref('all'), type = ref('all'), product = ref('all'), submitted = ref('all'), subFrom = ref(''), subTo = ref(''), showMore = ref(false)
-const SUBMITTED = [['7', 'Last 7 days'], ['30', 'Last 30 days'], ['90', 'Last 90 days'], ['custom', 'Custom range']]
-const moreCount = computed(() => [product, submitted].filter(x => x.value !== 'all').length)
+const SUBMITTED = PAST_PRESETS
+const moreCount = computed(() => [product, type].filter(x => x.value !== 'all').length)
 const hasFilters = computed(() => !!q.value || [status, type, product, submitted].some(x => x.value !== 'all'))
 const clearFilters = () => { q.value = subFrom.value = subTo.value = ''; status.value = type.value = product.value = submitted.value = 'all' }
 const inViewList = computed(() => all.value.filter(r => inView(r, view.value)))
@@ -209,16 +209,16 @@ const runUndo = () => { toast.value?.undo?.(); toast.value = null }
               <option v-for="s in STATUSES" :key="s.id" :value="s.id" :disabled="!statusCounts[s.id] && status !== s.id">{{ s.id }} ({{ statusCounts[s.id] }})</option>
             </select>
           </div>
-          <div>
-            <div class="bo-flabel bo-thtip"><label for="idx-type">Website type</label><InfoTip text="Solo: one agent. Team: a team site. Office: a brokerage or office site." label="About website types" /></div>
-            <select id="idx-type" v-model="type" class="bo-in"><option value="all">All types</option><option>Solo</option><option>Team</option><option>Office</option></select>
-          </div>
+          <DateRangeFilter id="idx-sub" v-model:when="submitted" v-model:from="subFrom" v-model:to="subTo" label="Submitted" all-label="Any time" :presets="SUBMITTED" :max="TODAY" />
           <template v-if="showMore">
+            <div>
+              <div class="bo-flabel bo-thtip"><label for="idx-type">Website type</label><InfoTip text="Solo: one agent. Team: a team site. Office: a brokerage or office site." label="About website types" /></div>
+              <select id="idx-type" v-model="type" class="bo-in"><option value="all">All types</option><option>Solo</option><option>Team</option><option>Office</option></select>
+            </div>
             <div>
               <div class="bo-flabel bo-thtip"><label for="idx-prod">Add-on</label><InfoTip text="IDX Core: ListaCRM assigns the address. IDX Pro: the agent's own domain and more pages." label="About IDX add-ons" /></div>
               <select id="idx-prod" v-model="product" class="bo-in"><option value="all">Core and Pro</option><option>IDX Core</option><option>IDX Pro</option></select>
             </div>
-            <DateRangeFilter id="idx-sub" v-model:when="submitted" v-model:from="subFrom" v-model:to="subTo" label="Submitted" all-label="Any time" :presets="SUBMITTED" :max="TODAY" />
           </template>
           <div>
             <label class="bo-flabel" for="idx-sort">Sort by</label>
