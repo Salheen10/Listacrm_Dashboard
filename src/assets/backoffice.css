@@ -175,6 +175,7 @@ textarea.bo-in { min-height: 84px; resize: vertical; }
 .bo-grid-mini { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
 .bo-stat { padding: 16px 18px; display: flex; flex-direction: column; gap: 4px; }
 .bo-grid-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.fin-churn-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .bo-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(480px, 100%), 1fr)); gap: 16px; }
 .bo-grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 16px; }
 .bo-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 16px 20px; }
@@ -381,11 +382,13 @@ textarea.bo-in { min-height: 84px; resize: vertical; }
   .bo-grid-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .bo-grid-kpi { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .bo-grid-mini { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .fin-churn-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 560px) {
   .bo-grid-kpi { grid-template-columns: 1fr; }
   .bo-grid-5 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .bo-grid-mini { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fin-churn-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 860px) {
   .bo-shell { flex-direction: column; }

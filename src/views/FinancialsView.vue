@@ -511,6 +511,16 @@ const STATUS_TIP = [
           <div class="bo-hint">{{ churn.w.net < 0 ? 'expansion offsets losses' : 'after expansion' }}</div>
         </div>
         <div class="bo-card bo-stat">
+          <div class="bo-kpi-label bo-thtip">Gross revenue retention <InfoTip text="GRR: (MRR at period start − contraction − churned MRR) ÷ MRR at period start. Expansion is not counted, so it can’t go above 100%." label="How gross revenue retention is calculated" /></div>
+          <div class="bo-kpi-value sm">{{ churn.w.grr.toFixed(1) }}%</div>
+          <div class="bo-hint">existing MRR kept, without expansion</div>
+        </div>
+        <div class="bo-card bo-stat">
+          <div class="bo-kpi-label bo-thtip">Net revenue retention <InfoTip text="NRR: (MRR at period start + expansion − contraction − churned MRR) ÷ MRR at period start. New workspaces are not counted. Above 100% means existing customers grow faster than they leave." label="How net revenue retention is calculated" align="right" /></div>
+          <div class="bo-kpi-value sm" :style="{ color: churn.w.nrr >= 100 ? 'var(--bo-good)' : 'inherit' }">{{ churn.w.nrr.toFixed(1) }}%</div>
+          <div class="bo-hint">existing MRR kept, with expansion</div>
+        </div>
+        <div class="bo-card bo-stat">
           <div class="bo-kpi-label bo-thtip">Reactivations · {{ pdShort }} <InfoTip text="Workspaces that canceled or failed payment and started a paid subscription again in the period." label="About reactivations" align="right" /></div>
           <div class="bo-kpi-value sm">{{ reactivations }}</div>
           <div class="bo-hint">returned to a paid plan</div>
